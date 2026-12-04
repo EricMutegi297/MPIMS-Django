@@ -39,6 +39,22 @@ CASE_UPLOAD_CLAMAV_PORT = config("CASE_UPLOAD_CLAMAV_PORT", default=3310, cast=i
 CASE_UPLOAD_CLAMAV_TIMEOUT = config("CASE_UPLOAD_CLAMAV_TIMEOUT", default=10, cast=int)
 
 DEBUG = _as_bool(config("DEBUG", default=False), default=False)
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+    },
+}
 _allowed_hosts = config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")
 ALLOWED_HOSTS = ["*"] if DEBUG else _allowed_hosts
 USE_X_FORWARDED_HOST = _as_bool(config("USE_X_FORWARDED_HOST", default=False))

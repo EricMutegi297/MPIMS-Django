@@ -3772,7 +3772,9 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     } catch (err) {
       const d = err.response?.data;
       let message = "Failed to task case.";
-      if (typeof d === "object") {
+      if (err.response?.status === 500) {
+        message = "The case could not be tasked due to a server error. Please try again.";
+      } else if (typeof d === "object" && d !== null) {
         message = Object.entries(d)
           .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
           .join(" | ");

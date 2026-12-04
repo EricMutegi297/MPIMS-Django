@@ -58,13 +58,19 @@ class CaseWorkflowsMixin:
             and case.tasked_battalion_id
         )
         if battalion_tasking_changed:
-            self._send_tasking_notification(case, created=False)
-            self._log_action(
-                case,
-                self.request.user,
-                CaseActivityLog.Action.BATTALION_TASKED,
-                f"Case {case.case_number} tasked to {case.tasked_battalion}",
-            )
+            try:
+                self._send_tasking_notification(case, created=False)
+            except Exception:
+                logger.exception("Failed to create case-tasking notifications for case %s.", case.pk)
+            try:
+                self._log_action(
+                    case,
+                    self.request.user,
+                    CaseActivityLog.Action.BATTALION_TASKED,
+                    f"Case {case.case_number} tasked to {case.tasked_battalion}",
+                )
+            except Exception:
+                logger.exception("Failed to log battalion tasking for case %s.", case.pk)
 
         detachment_tasking_changed = (
             previous_tasked_detachment_id != case.tasked_detachment_id
@@ -258,7 +264,10 @@ class CaseWorkflowsMixin:
                 related_id=case.id,
             ) for u in corps_commanders
         )
-        Notification.objects.bulk_create(notifications)
+        try:
+            Notification.objects.bulk_create(notifications)
+        except Exception:
+            logger.exception("Failed to bulk-create tasking notifications for case %s.", case.pk)
 
     def _notify_brief_recipients(self, case, actor, message):
         try:

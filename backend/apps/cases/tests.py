@@ -1257,6 +1257,39 @@ class CaseApiTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assert_notification_message(case, "tasked to Special Investigation Battalion")
 
+    @patch(
+        "apps.cases.views.case_workflows.CaseWorkflowsMixin._send_tasking_notification",
+        side_effect=RuntimeError("notification failure"),
+    )
+    def test_tasking_update_succeeds_when_notification_fails(self, notification_mock):
+        case = Case.objects.create(
+            title="Tasking notification failure",
+            offence="Theft",
+            status=Case.Status.NEW,
+            created_by=self.superuser,
+        )
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.id]),
+            {
+                "tasked_battalion": str(self.special_battalion.id),
+                "tasking_letter": SimpleUploadedFile(
+                    "tasking.pdf",
+                    b"%PDF-1.4\n",
+                    content_type="application/pdf",
+                ),
+                "tasking_no": "TASK/002/2026",
+                "tasking_date": timezone.now().isoformat(),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        case.refresh_from_db()
+        self.assertEqual(case.tasked_battalion_id, self.special_battalion.id)
+        self.assertEqual(case.status, Case.Status.TASKED)
+        notification_mock.assert_called_once()
+
     def test_tasking_case_requires_tasking_no(self):
         case = Case.objects.create(
             title="Tasking number required",
