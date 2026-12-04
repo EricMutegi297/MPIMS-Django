@@ -3761,6 +3761,8 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     try {
       const res = await caseService.taskCase(selected.id, fd);
       setCases((prev) => prev.map((c) => (c.id === res.data.id ? res.data : c)));
+      loadCases();
+      loadCaseCounts();
       showToast("Case tasked to battalion successfully.", "success");
       setSelected(null);
       setShowTask(false);
