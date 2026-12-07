@@ -30,6 +30,7 @@ const DRILLDOWN_STATUSES = [
 ];
 const COMPANY_OPTIONS = ["A", "B", "C", "D"];
 const EMPTY_COMPANY = { company: "A", name: "", aor: "", mobile_no: "", email: "" };
+const LEGACY_COMPANY_PLACEHOLDER_NAME = "Main Detachment";
 
 /* ─────────────────────── small helpers ────────────────────────── */
 
@@ -40,6 +41,10 @@ function toArray(data) {
 function companyLabel(det) {
   const company = det?.company ? `${det.company} Coy` : "Coy";
   return det?.name ? `${company} - ${det.name}` : company;
+}
+
+function isRealDetachment(detachment) {
+  return String(detachment?.name || "").trim().toLowerCase() !== LEGACY_COMPANY_PLACEHOLDER_NAME.toLowerCase();
 }
 
 function battalionAllowsCompanies(battalion) {
@@ -363,9 +368,11 @@ export default function DetachmentOverview({ user }) {
   const [detachmentModal, setDetachmentModal]   = useState(null);
   const [detachmentSaving, setDetachmentSaving] = useState(false);
   const [detachmentDeleteId, setDetachmentDeleteId] = useState(null);
+  const [companyRows, setCompanyRows] = useState([]);
   const [detachmentRows, setDetachmentRows] = useState([]);
   const [detachmentSearch, setDetachmentSearch] = useState("");
   const [selectedCompany, setSelectedCompany] = useState("");
+  const [directoryView, setDirectoryView] = useState("detachments");
   const [addAnotherPrompt, setAddAnotherPrompt] = useState(null);
   useAutoDismiss(message, setMessage);
   useAutoDismiss(error, setError);
@@ -393,7 +400,7 @@ export default function DetachmentOverview({ user }) {
       setBattalions(items);
       setSelectedBattalion((current) => {
         if (current) return current;
-        const firstWithCompanies = items.find((b) => (b.detachments || []).length > 0);
+        const firstWithCompanies = items.find((b) => (b.companies || b.detachments || []).length > 0);
         return String((firstWithCompanies || items[0])?.id ?? "");
       });
       return items;
@@ -428,7 +435,25 @@ export default function DetachmentOverview({ user }) {
     }
   }, [selectedBattalionId]);
 
+  const loadCompanies = useCallback(async () => {
+    if (!selectedBattalionId) {
+      setCompanyRows([]);
+      return;
+    }
+    try {
+      const res = await formationService.companies({
+        battalion: selectedBattalionId,
+        page_size: 200,
+      });
+      setCompanyRows(toArray(res.data));
+    } catch {
+      setError("Failed to load companies.");
+      setCompanyRows([]);
+    }
+  }, [selectedBattalionId]);
+
   useEffect(() => { loadDetachments(); }, [loadDetachments]);
+  useEffect(() => { loadCompanies(); }, [loadCompanies]);
 
   const openDrill = (det, status, isChild = false) =>
     setDrill({ detId: det.id, detName: companyLabel(det), company: det.company, status, isChild });
@@ -447,17 +472,17 @@ export default function DetachmentOverview({ user }) {
 
   const openCompanyModal = (detachment = null) => {
     if (!selectedBattalionId) return;
-    const fullDetachment = detachment
-      ? (selectedBattalionRecord?.detachments || []).find((d) => String(d.id) === String(detachment.id)) || detachment
+    const company = detachment
+      ? availableCompanies.find((item) => String(item.id) === String(detachment.id)) || detachment
       : null;
-    setCompanyModal(fullDetachment ? {
+    setCompanyModal(company ? {
       mode: "edit",
-      id: fullDetachment.id,
-      company: fullDetachment.company || "A",
-      name: fullDetachment.name || "",
-      aor: fullDetachment.aor || "",
-      mobile_no: fullDetachment.mobile_no || "",
-      email: fullDetachment.email || "",
+      id: company.id,
+      company: company.company || "A",
+      name: company.name || "",
+      aor: company.aor || "",
+      mobile_no: company.mobile_no || "",
+      email: company.email || "",
     } : {
       mode: "add",
       ...EMPTY_COMPANY,
@@ -478,13 +503,13 @@ export default function DetachmentOverview({ user }) {
       };
       const adding = formMode !== "edit";
       if (formMode === "edit" && id) {
-        await formationService.updateDetachment(id, payload);
+        await formationService.updateCompany(id, payload);
         setMessage("Company updated.");
       } else {
-        await formationService.createDetachment(payload);
+        await formationService.createCompany(payload);
         setMessage("Company created.");
       }
-      await loadBattalionOptions();
+      await loadCompanies();
       if (adding) {
         setCompanyModal(null);
         setAddAnotherPrompt({
@@ -520,10 +545,10 @@ export default function DetachmentOverview({ user }) {
     setError("");
     setMessage("");
     try {
-      await formationService.deleteDetachment(companyDeleteId);
+      await formationService.deleteCompany(companyDeleteId);
       setCompanyDeleteId(null);
       setMessage("Company deleted.");
-      await loadBattalionOptions();
+      await loadCompanies();
     } catch {
       setError("Failed to delete company.");
     }
@@ -570,8 +595,7 @@ export default function DetachmentOverview({ user }) {
         setMessage("Detachment created.");
       }
       setDetachmentModal(null);
-      await loadDetachments();
-      await loadBattalionOptions();
+      await Promise.all([loadDetachments(), loadCompanies()]);
     } catch (err) {
       const d = err.response?.data;
       setError(d?.company?.[0] || d?.name?.[0] || d?.detail || "Failed to save detachment.");
@@ -585,15 +609,15 @@ export default function DetachmentOverview({ user }) {
       await formationService.deleteDetachment(detachmentDeleteId);
       setDetachmentDeleteId(null);
       setMessage("Detachment deleted.");
-      await loadDetachments();
-      await loadBattalionOptions();
+      await Promise.all([loadDetachments(), loadCompanies()]);
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to delete detachment.");
     }
   };
 
-  const availableCompanies = selectedBattalionRecord?.companies || selectedBattalionRecord?.detachments || [];
-  const visibleDetachments = detachmentRows.filter((detachment) => {
+  const availableCompanies = companyRows;
+  const realDetachments = detachmentRows.filter(isRealDetachment);
+  const visibleDetachments = realDetachments.filter((detachment) => {
     const matchesCompany = !selectedCompany || String(detachment.company) === String(selectedCompany);
     const query = detachmentSearch.trim().toLowerCase();
     const text = [
@@ -605,6 +629,16 @@ export default function DetachmentOverview({ user }) {
     ].filter(Boolean).join(" ").toLowerCase();
     return matchesCompany && (!query || text.includes(query));
   });
+  const visibleCompanies = availableCompanies.filter((company) => {
+    const query = detachmentSearch.trim().toLowerCase();
+    const text = [
+      company.company,
+      company.name,
+      company.battalion_name,
+      company.aor,
+    ].filter(Boolean).join(" ").toLowerCase();
+    return !query || text.includes(query);
+  });
 
   return (
     <div className="p-4 md:p-6 min-h-screen bg-gray-900 space-y-6">
@@ -612,17 +646,39 @@ export default function DetachmentOverview({ user }) {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-white">Detachments Directory</h2>
+          <h2 className="text-2xl font-bold text-white">
+            {directoryView === "detachments" ? "Detachments Directory" : "Companies / Coys Directory"}
+          </h2>
           <p className="text-sm text-gray-400 mt-0.5">
-            Browse detachments by Battalion and Company, then drill into their cases
+            {directoryView === "detachments"
+              ? "View detachments registered under companies and drill into their cases"
+              : "View companies in your battalion and manage their detachments"}
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-gray-700 bg-gray-800 p-0.5">
+            <button
+              type="button"
+              onClick={() => setDirectoryView("detachments")}
+              className={`rounded-md px-3 py-1.5 text-sm ${directoryView === "detachments" ? "bg-blue-600 text-white" : "text-gray-300 hover:bg-gray-700"}`}
+            >
+              Detachments
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectoryView("companies")}
+              className={`rounded-md px-3 py-1.5 text-sm ${directoryView === "companies" ? "bg-blue-600 text-white" : "text-gray-300 hover:bg-gray-700"}`}
+            >
+              Coys / Companies
+            </button>
+          </div>
           {isSuperuser && (
             <select
               value={selectedBattalion}
               onChange={(e) => {
                 setSelectedBattalion(e.target.value);
+                setSelectedCompany("");
+                setDetachmentSearch("");
                 setDrill(null);
               }}
               disabled={battalionLoading}
@@ -636,7 +692,7 @@ export default function DetachmentOverview({ user }) {
               ))}
             </select>
           )}
-          {canManageDetachments && (
+          {directoryView === "detachments" && canManageDetachments && (
             <button
               type="button"
               onClick={() => {
@@ -650,7 +706,7 @@ export default function DetachmentOverview({ user }) {
               + Add Detachment
             </button>
           )}
-          {isSuperuser && (
+          {directoryView === "companies" && isSuperuser && (
             <button
               type="button"
               onClick={() => openCompanyModal()}
@@ -662,7 +718,10 @@ export default function DetachmentOverview({ user }) {
             </button>
           )}
           <button
-            onClick={loadDetachments}
+            onClick={() => {
+              loadDetachments();
+              loadCompanies();
+            }}
             disabled={loading || (isSuperuser && !selectedBattalionId)}
             className="p-2 rounded-lg bg-gray-800 border border-gray-700 hover:bg-gray-700 text-gray-400 hover:text-white transition-colors disabled:opacity-40"
             title="Refresh"
@@ -672,12 +731,87 @@ export default function DetachmentOverview({ user }) {
         </div>
       </div>
 
+      {/* Company directory */}
+      {directoryView === "companies" && (
+        <div className="overflow-hidden rounded-xl bg-gray-800">
+          <div className="border-b border-gray-700/60 px-4 py-4 sm:px-5">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-300">Companies / Coys</h3>
+            <p className="mt-1 text-xs text-gray-500">{visibleCompanies.length} of {availableCompanies.length} companies</p>
+            <input
+              type="search"
+              value={detachmentSearch}
+              onChange={(event) => setDetachmentSearch(event.target.value)}
+              placeholder="Search company, name, AOR..."
+              className="mt-4 h-10 w-full rounded-lg border border-gray-700 bg-gray-900 px-3 text-sm text-white outline-none focus:border-blue-500"
+            />
+          </div>
+          {visibleCompanies.length === 0 ? (
+            <p className="p-8 text-center text-sm text-gray-500">
+              {availableCompanies.length ? "No companies match your search." : "No companies are registered under this Battalion."}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full table-fixed text-sm">
+                <thead>
+                  <tr className="border-b border-gray-700 text-left text-xs uppercase tracking-wider text-gray-500">
+                    <th className="w-[15%] px-3 py-3 sm:px-5">Coy</th>
+                    <th className="w-[35%] px-3 py-3 sm:px-5">Coy / Company Name</th>
+                    <th className="w-[25%] px-3 py-3 sm:px-5">Battalion</th>
+                    <th className="w-[15%] px-3 py-3 text-center sm:px-5">Detachments</th>
+                    <th className="w-[10%] px-3 py-3 text-right sm:px-5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleCompanies.map((company) => (
+                    <tr key={company.id} className="border-b border-gray-700/40 hover:bg-gray-700/20">
+                      <td className="px-3 py-3 font-medium text-white sm:px-5">{company.company} Coy</td>
+                      <td className="break-words px-3 py-3 text-gray-300 sm:px-5">{company.company} Coy - {company.name}</td>
+                      <td className="break-words px-3 py-3 text-gray-400 sm:px-5">{company.battalion_name}</td>
+                      <td className="px-3 py-3 text-center sm:px-5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCompany(String(company.id));
+                            setDetachmentSearch("");
+                            setDirectoryView("detachments");
+                          }}
+                          className="font-medium text-blue-400 hover:text-blue-300"
+                          title={`View detachments under ${company.company} Coy - ${company.name}`}
+                        >
+                          {company.detachments?.filter(isRealDetachment).length || 0}
+                        </button>
+                      </td>
+                      <td className="px-3 py-3 text-right sm:px-5">
+                        <span className="inline-flex gap-3">
+                          {canManageDetachments && (
+                            <button type="button" onClick={() => openDetachmentModal(company)} className="text-emerald-400 hover:text-emerald-300">
+                              Add Detachment
+                            </button>
+                          )}
+                          {isSuperuser && (
+                            <>
+                              <button type="button" onClick={() => openCompanyModal(company)} className="text-blue-400 hover:text-blue-300">Edit</button>
+                              <button type="button" onClick={() => setCompanyDeleteId(company.id)} className="text-red-400 hover:text-red-300">Delete</button>
+                            </>
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Detachment directory */}
+      {directoryView === "detachments" && (
       <div className="overflow-hidden rounded-xl bg-gray-800">
         <div className="border-b border-gray-700/60 px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-1">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-300">Available Detachments</h3>
-            <p className="text-xs text-gray-500">{visibleDetachments.length} of {detachmentRows.length} detachments</p>
+            <p className="text-xs text-gray-500">{visibleDetachments.length} of {realDetachments.length} detachments</p>
           </div>
           <div className="mt-4 grid w-full grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(220px,0.45fr)]">
             <input
@@ -703,7 +837,7 @@ export default function DetachmentOverview({ user }) {
         </div>
           {visibleDetachments.length === 0 ? (
             <p className="p-8 text-center text-sm text-gray-500">
-              {detachmentRows.length ? "No detachments match the selected filters." : "No detachments available under this Battalion."}
+              {realDetachments.length ? "No detachments match the selected filters." : "No detachments have been added to companies in this Battalion."}
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -732,7 +866,7 @@ export default function DetachmentOverview({ user }) {
                         <td className="break-words px-3 py-3 text-gray-400 sm:px-5">{detachment.battalion_name}</td>
                         <td className="break-words px-3 py-3 text-gray-400 sm:px-5">{detachment.aor || "--"}</td>
                         <td className="px-3 py-3 text-center sm:px-5">
-                          <button type="button" onClick={() => openDrill({ ...detachment, name: detachment.name }, "all", true)} className="text-blue-400 hover:text-blue-300">
+                            <button type="button" onClick={() => setDrill({ detId: detachment.id, detName: detachment.name, status: "all", isChild: true })} className="text-blue-400 hover:text-blue-300">
                             {detachment.case_count || 0}
                           </button>
                         </td>
@@ -752,6 +886,7 @@ export default function DetachmentOverview({ user }) {
             </div>
           )}
         </div>
+      )}
 
       {/* Error */}
       {error && (
@@ -851,7 +986,7 @@ function CompanyCreateModal({ mode = "add", battalionName, initial, saving, onSa
               ))}
             </select>
           </div>
-          <CompanyInput label="Company Name *" value={form.name || ""} onChange={s("name")} required />
+          <CompanyInput label="Coy / Company Name *" value={form.name || ""} onChange={s("name")} required />
           <CompanyInput label="AOR" value={form.aor || ""} onChange={s("aor")} />
           <CompanyInput label="Mobile No" value={form.mobile_no || ""} onChange={s("mobile_no")} />
           <CompanyInput label="Email" type="email" value={form.email || ""} onChange={s("email")} />
