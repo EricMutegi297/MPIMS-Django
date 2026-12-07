@@ -49,12 +49,15 @@ export default function ActionModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="action-modal-title"
       onClick={(event) => event.target === event.currentTarget && !saving && onCancel?.()}
     >
       <div className={`w-full max-w-xl overflow-hidden rounded-lg border ${style.border} bg-white shadow-2xl`}>
         <div className={`border-b px-5 py-4 ${style.header}`}>
           {eyebrow && <p className={`text-xs font-bold uppercase tracking-wide ${style.eyebrow}`}>{eyebrow}</p>}
-          <h3 className="mt-1 text-lg font-bold text-slate-950">{title}</h3>
+          <h3 id="action-modal-title" className="mt-1 text-lg font-bold text-slate-950">{title}</h3>
           {message && <p className={`mt-1 text-sm ${style.message}`}>{message}</p>}
         </div>
         {children && <div className="space-y-4 px-5 py-4">{children}</div>}

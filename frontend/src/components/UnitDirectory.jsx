@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { formationService } from "../services/api";
 import { fetchAllPages } from "../utils/fetchAllPages";
+import ActionModal from "./common/ActionModal";
 import AddAnotherModal from "./common/AddAnotherModal";
 
 function scheduleAfterPaint(callback) {
@@ -82,8 +83,10 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
   const [mode, setMode] = useState("list");
   const [form, setForm] = useState({ ...EMPTY_UNIT_FORM });
   const [editingUnit, setEditingUnit] = useState(null);
+  const [unitPendingDelete, setUnitPendingDelete] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [addAnotherPrompt, setAddAnotherPrompt] = useState(null);
@@ -146,18 +149,18 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
     setMode("edit");
   };
 
-  const deleteUnit = async (unit) => {
-    if (!unit?.id) return;
-    if (!window.confirm(`Delete ${unit.name}? This cannot be undone.`)) return;
-    setDeletingId(unit.id);
-    setError("");
+  const confirmDeleteUnit = async () => {
+    if (!unitPendingDelete?.id) return;
+    setDeletingId(unitPendingDelete.id);
+    setDeleteError("");
     setMessage("");
     try {
-      await onDelete(unit.id);
-      setMessage(`${unit.name} deleted successfully.`);
+      await onDelete(unitPendingDelete.id);
+      setMessage(`${unitPendingDelete.name} deleted successfully.`);
+      setUnitPendingDelete(null);
     } catch (err) {
       const data = err?.response?.data;
-      setError(data?.detail || "Failed to delete unit.");
+      setDeleteError(data?.detail || "Failed to delete unit.");
     } finally {
       setDeletingId(null);
     }
@@ -515,7 +518,10 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
                               </button>
                               <button
                                 type="button"
-                                onClick={() => deleteUnit(unit)}
+                                onClick={() => {
+                                  setDeleteError("");
+                                  setUnitPendingDelete(unit);
+                                }}
                                 disabled={deletingId === unit.id}
                                 className="rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-60"
                               >
@@ -539,6 +545,29 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
           onAddAnother={confirmAddAnother}
           onDone={finishAddAnother}
         />
+      )}
+      {unitPendingDelete && (
+        <ActionModal
+          eyebrow="Confirm deletion"
+          title={`Delete ${unitPendingDelete.name}?`}
+          message="This action cannot be undone. The unit will be removed from the directory."
+          tone="red"
+          confirmLabel="Delete Unit"
+          cancelLabel="Keep Unit"
+          savingLabel="Deleting..."
+          saving={deletingId === unitPendingDelete.id}
+          onCancel={() => {
+            setUnitPendingDelete(null);
+            setDeleteError("");
+          }}
+          onConfirm={confirmDeleteUnit}
+        >
+          {deleteError && (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800" role="alert">
+              {deleteError}
+            </p>
+          )}
+        </ActionModal>
       )}
     </div>
   );
