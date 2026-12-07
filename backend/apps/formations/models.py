@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 
 
 class Formation(models.Model):
@@ -61,6 +61,15 @@ class Unit(models.Model):
     class Meta:
         db_table = "units"
         ordering = ["name"]
+
+    def save(self, *args, **kwargs):
+        using = kwargs.get("using")
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            generated_code = f"{self.service}-{self.pk:04d}"
+            if self.code != generated_code:
+                self.code = generated_code
+                super().save(update_fields=["code"], using=using)
 
     def __str__(self):
         return self.name

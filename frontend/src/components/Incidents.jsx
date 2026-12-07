@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import useAutoDismiss from "../hooks/useAutoDismiss";
 import useDebouncedValue from "../hooks/useDebouncedValue";
 import { formationService, incidentService, morningBriefService } from "../services/api";
+import { fetchAllPages } from "../utils/fetchAllPages";
 import ActionModal from "./common/ActionModal";
 import PaginationControls from "./common/PaginationControls";
 import { ROAD_TRAFFIC_ACCIDENT_LABELS } from "../utils/caseTypes";
@@ -1625,10 +1626,10 @@ export default function Incidents({ user }) {
 
   useEffect(() => {
     Promise.all([
-      formationService.units({ page_size: 1000 }).catch(() => null),
+      fetchAllPages(formationService.units).catch(() => null),
       formationService.detachments({ page_size: 1000 }).catch(() => null),
-    ]).then(([unitRes, detachmentRes]) => {
-      setUnits(toArray(unitRes?.data));
+    ]).then(([loadedUnits, detachmentRes]) => {
+      setUnits(loadedUnits || []);
       setDetachments(toArray(detachmentRes?.data));
     });
   }, []);

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { caseService, formationService } from "../services/api";
 import useAutoDismiss from "../hooks/useAutoDismiss";
+import { fetchAllPages } from "../utils/fetchAllPages";
 import AddAnotherModal from "./common/AddAnotherModal";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -38,7 +39,7 @@ const BATTALION_TYPES = [
   { value: "protection", label: "Protection" },
 ];
 const EMPTY_FORMATION = { name: "", location: "" };
-const EMPTY_UNIT = { name: "", code: "", formation: "", service: "KA", email: "", mobile_no: "", location_county: "" };
+const EMPTY_UNIT = { name: "", formation: "", service: "KA", email: "", mobile_no: "", location_county: "" };
 const EMPTY_BATTALION = {
   name: "",
   code: "",
@@ -177,13 +178,11 @@ export default function Formations({ user, mode = "formations" }) {
   const loadAll = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [fRes, uRes, bRes] = await Promise.all([
-        formationService.formations(),
-        formationService.units({ page_size: 500 }),
+      const [nextFormations, nextUnits, bRes] = await Promise.all([
+        fetchAllPages(formationService.formations),
+        fetchAllPages(formationService.units),
         formationService.battalions({ page_size: 500 }),
       ]);
-      const nextFormations = toArr(fRes.data);
-      const nextUnits = toArr(uRes.data);
       const nextBattalions = toArr(bRes.data);
       setFormations(nextFormations);
       setUnits(nextUnits);
@@ -427,11 +426,13 @@ export default function Formations({ user, mode = "formations" }) {
   const saveUnit = async (form) => {
     setUnitSaving(true); setError(""); setMessage("");
     const adding = unitModal.mode === "add";
+    let generatedUnitCode = "";
     try {
       const payload = { ...form, formation: form.formation ? Number(form.formation) : null };
       if (adding) {
-        await formationService.createUnit(payload);
-        setMessage("Unit created.");
+        const response = await formationService.createUnit(payload);
+        generatedUnitCode = response.data.code;
+        setMessage(`Unit created with code ${generatedUnitCode}.`);
       } else {
         await formationService.updateUnit(unitModal.data.id, payload);
         setMessage("Unit updated.");
@@ -441,7 +442,7 @@ export default function Formations({ user, mode = "formations" }) {
         setUnitModal(null);
         setAddAnotherPrompt({
           itemLabel: "unit",
-          message: "The unit has been added to the directory.",
+          message: `The unit has been added to the directory with code ${generatedUnitCode}.`,
           addLabel: "Add Another Unit",
           onAddAnother: () => setUnitModal({ mode: "add", data: { ...EMPTY_UNIT, service: form.service || "KA" }, key: Date.now() }),
         });
@@ -1178,7 +1179,6 @@ function UnitModal({ mode, initial, saving, formations, onSave, onClose }) {
     <ModalWrap title={mode === "add" ? "Add Unit" : "Edit Unit"} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); onSave(form); }} className="space-y-3">
         <FInput label="Unit Name *" value={form.name || ""} onChange={s("name")} required />
-        <FInput label="Code"        value={form.code || ""} onChange={s("code")} />
         <div>
           <label className="text-xs text-gray-400">Formation {isArmyUnit ? "*" : "(Army only)"}</label>
           <select

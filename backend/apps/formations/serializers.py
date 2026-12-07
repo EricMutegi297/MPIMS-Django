@@ -51,6 +51,17 @@ class UnitSerializer(serializers.ModelSerializer):
     formation_name = serializers.SerializerMethodField()
     battalion_name = serializers.SerializerMethodField()
 
+    def validate_name(self, value):
+        name = value.strip()
+        duplicates = Unit.objects.filter(name__iexact=name)
+        if self.instance:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError(
+                "A unit with this name already exists, ignoring letter case."
+            )
+        return name
+
     def get_formation_name(self, obj):
         return obj.formation.name if obj.formation else None
 
@@ -61,6 +72,7 @@ class UnitSerializer(serializers.ModelSerializer):
         model = Unit
         fields = ["id", "name", "code", "formation", "formation_name", "battalion", "battalion_name",
                   "service", "email", "mobile_no", "location_county"]
+        read_only_fields = ["code"]
 
     def validate(self, attrs):
         service = attrs.get("service", getattr(self.instance, "service", Unit.Service.KA))

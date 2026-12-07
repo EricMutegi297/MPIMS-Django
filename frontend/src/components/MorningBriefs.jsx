@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import useAutoDismiss from "../hooks/useAutoDismiss";
 import { formationService, incidentService, morningBriefService, offenceService } from "../services/api";
+import { fetchAllPages } from "../utils/fetchAllPages";
 
 const MORNING_BRIEF_LOGO_PATH = "/mpc-logo.png";
 
@@ -342,11 +343,11 @@ export default function MorningBriefs({ user }) {
   useEffect(() => {
     Promise.all([
       offenceService.list(),
-      formationService.units({ page_size: 500 }),
+      fetchAllPages(formationService.units),
     ])
-      .then(([offenceRes, unitRes]) => {
+      .then(([offenceRes, loadedUnits]) => {
         setOffences(toArray(offenceRes.data));
-        setUnits(toArray(unitRes.data));
+        setUnits(loadedUnits);
       })
       .catch(() => {});
   }, []);

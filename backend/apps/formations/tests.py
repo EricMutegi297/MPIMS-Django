@@ -49,6 +49,43 @@ class UnitApiTests(TestCase):
         self.assertIsNone(unit.formation_id)
         self.assertEqual(unit.email, "kaf-detached@example.com")
 
+    def test_unit_code_is_generated_from_service_and_id(self):
+        response = self.client.post(
+            reverse("unit-list"),
+            {"name": "Generated Code Unit", "service": Unit.Service.KAF, "code": "MANUAL"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        unit = Unit.objects.get(pk=response.data["id"])
+        self.assertEqual(unit.code, f"KAF-{unit.pk:04d}")
+        self.assertEqual(response.data["code"], unit.code)
+
+    def test_unit_name_is_unique_without_case_sensitivity(self):
+        Unit.objects.create(name="SOMP", service=Unit.Service.KAF)
+
+        response = self.client.post(
+            reverse("unit-list"),
+            {"name": "somp", "service": Unit.Service.KAF},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("name", response.data)
+
+    def test_unit_can_be_updated_without_changing_its_name(self):
+        unit = Unit.objects.create(name="SOMP", service=Unit.Service.KAF)
+
+        response = self.client.patch(
+            reverse("unit-detail", args=[unit.id]),
+            {"name": "somp"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        unit.refresh_from_db()
+        self.assertEqual(unit.name, "somp")
+
     def test_units_page_size_query_param_is_honored(self):
         Unit.objects.bulk_create(
             Unit(name=f"Army Unit {index:02d}", service=Unit.Service.KA, formation=self.formation)

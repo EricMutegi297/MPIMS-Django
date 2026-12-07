@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { userService, formationService } from "../services/api";
 import useAutoDismiss from "../hooks/useAutoDismiss";
+import { fetchAllPages } from "../utils/fetchAllPages";
 
 const ROLE_LABELS = {
   admin:        "Admin",
@@ -285,10 +286,10 @@ export default function Users({ user }) {
   }, []);
 
   const loadUnits = useCallback((battalionId = "") => {
-    const params = { page_size: 1000 };
+    const params = {};
     if (battalionId) params.battalion = battalionId;
-    formationService.units(params)
-      .then((r) => setUnits(Array.isArray(r.data) ? r.data : r.data?.results ?? []))
+    fetchAllPages(formationService.units, params)
+      .then(setUnits)
       .catch(() => setUnits([]));
   }, []);
 

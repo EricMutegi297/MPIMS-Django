@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { caseService, formationService, incidentService, userService } from "../services/api";
 import { UnitDirectoryModal } from "./UnitDirectory";
 import { caseAccusedUnitLabel, caseDisplayDescription, isRoadTrafficAccidentCase, RTA_CASE_TYPE } from "../utils/caseTypes";
+import { fetchAllPages } from "../utils/fetchAllPages";
 
 function toArray(data) {
   return Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
@@ -118,32 +119,33 @@ export default function Overview({ user }) {
       caseService.list({ page_size: 1, case_type: RTA_CASE_TYPE }).catch(() => null),
       incidentService.list({ page_size: 200 }).catch(() => null),
       userService.list({ page_size: 200 }).catch(() => null),
-      isSuperuser ? formationService.units({ page_size: 1000 }).catch(() => null) : Promise.resolve(null),
-      isSuperuser ? formationService.formations().catch(() => null) : Promise.resolve(null),
-    ]).then(([cRes, rtaRes, iRes, uRes, unitRes, formationRes]) => {
+      isSuperuser ? fetchAllPages(formationService.units).catch(() => null) : Promise.resolve(null),
+      isSuperuser ? fetchAllPages(formationService.formations).catch(() => null) : Promise.resolve(null),
+    ]).then(([cRes, rtaRes, iRes, uRes, loadedUnits, loadedFormations]) => {
       const loadedCases = toArray(cRes?.data);
       setCases(loadedCases);
       setRtaCaseCount(rtaRes ? responseCount(rtaRes) : loadedCases.filter(isRoadTrafficAccidentCase).length);
       setIncidents(toArray(iRes?.data));
       setUsers(toArray(uRes?.data));
-      setUnits(toArray(unitRes?.data));
-      setFormations(toArray(formationRes?.data));
+      setUnits(loadedUnits || []);
+      setFormations(loadedFormations || []);
       setLoading(false);
     });
   }), [isSuperuser]);
 
   const reloadUnitDirectory = async () => {
-    const [unitRes, formationRes] = await Promise.all([
-      formationService.units({ page_size: 1000 }),
-      formationService.formations(),
+    const [loadedUnits, loadedFormations] = await Promise.all([
+      fetchAllPages(formationService.units),
+      fetchAllPages(formationService.formations),
     ]);
-    setUnits(toArray(unitRes.data));
-    setFormations(toArray(formationRes.data));
+    setUnits(loadedUnits);
+    setFormations(loadedFormations);
   };
 
   const handleCreateUnit = async (payload) => {
-    await formationService.createUnit(payload);
+    const response = await formationService.createUnit(payload);
     await reloadUnitDirectory();
+    return response.data;
   };
 
   const handleUpdateUnit = async (id, payload) => {

@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { formationService } from "../services/api";
+import { fetchAllPages } from "../utils/fetchAllPages";
 import AddAnotherModal from "./common/AddAnotherModal";
-
-function toArray(data) {
-  return Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
-}
 
 function scheduleAfterPaint(callback) {
   if (typeof window === "undefined") {
@@ -31,7 +28,6 @@ export const UNIT_SERVICES = [
 
 const EMPTY_UNIT_FORM = {
   name: "",
-  code: "",
   formation: "",
   service: "KA",
   mobile_no: "",
@@ -82,6 +78,7 @@ function FormLabel({ children }) {
 function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, onDelete, onClose, modal = false }) {
   const [query, setQuery] = useState("");
   const [serviceFilter, setServiceFilter] = useState("");
+  const [formationFilter, setFormationFilter] = useState("");
   const [mode, setMode] = useState("list");
   const [form, setForm] = useState({ ...EMPTY_UNIT_FORM });
   const [editingUnit, setEditingUnit] = useState(null);
@@ -101,9 +98,10 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
     return units.filter((unit) => {
       const matchesSearch = !needle || unitSearchText(unit).includes(needle);
       const matchesService = !serviceFilter || unit.service === serviceFilter;
-      return matchesSearch && matchesService;
+      const matchesFormation = !formationFilter || String(unit.formation || "") === formationFilter;
+      return matchesSearch && matchesService && matchesFormation;
     });
-  }, [query, serviceFilter, units]);
+  }, [formationFilter, query, serviceFilter, units]);
 
   const isArmyUnit = form.service === "KA";
   const canSave = Boolean(form.name.trim()) && (!isArmyUnit || form.formation);
@@ -139,7 +137,6 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
     setEditingUnit(unit);
     setForm({
       name: unit.name || "",
-      code: unit.code || "",
       formation: unit.formation ? String(unit.formation) : "",
       service: unit.service || "KA",
       mobile_no: unit.mobile_no || "",
@@ -186,13 +183,13 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
         setForm({ ...EMPTY_UNIT_FORM });
         setMode("list");
       } else {
-        await onCreate(payload);
-        setMessage(`${unitName} added successfully.`);
+        const createdUnit = await onCreate(payload);
+        setMessage(`${unitName} added successfully. Unit code: ${createdUnit?.code || "generated"}.`);
         setForm({ ...EMPTY_UNIT_FORM, service: currentService });
         setMode("list");
         setAddAnotherPrompt({
           itemLabel: "unit",
-          message: `${unitName} has been added to the unit directory.`,
+          message: `${unitName} has been added to the unit directory with code ${createdUnit?.code || "generated"}.`,
           addLabel: "Add Another Unit",
           onAddAnother: () => {
             setForm({ ...EMPTY_UNIT_FORM, service: currentService });
@@ -202,6 +199,7 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
       }
       setQuery("");
       setServiceFilter("");
+      setFormationFilter("");
     } catch (err) {
       const data = err?.response?.data;
       setError(
@@ -316,16 +314,6 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
                 />
               </div>
               <div>
-                <FormLabel>Code</FormLabel>
-                <input
-                  type="text"
-                  value={form.code}
-                  onChange={updateForm("code")}
-                  className={FORM_INPUT}
-                  placeholder="Optional unit code"
-                />
-              </div>
-              <div>
                 <FormLabel>Service</FormLabel>
                 <select
                   value={form.service}
@@ -437,7 +425,7 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
               ))}
             </div>
 
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[1fr_190px_auto]">
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[1fr_190px_190px_auto]">
               <input
                 type="search"
                 value={query}
@@ -455,12 +443,23 @@ function UnitDirectoryContent({ units, formations, loading, onCreate, onUpdate, 
                   <option key={service.value} value={service.value}>{service.value}</option>
                 ))}
               </select>
-              {(query || serviceFilter) && (
+              <select
+                value={formationFilter}
+                onChange={(event) => setFormationFilter(event.target.value)}
+                className={FORM_INPUT}
+              >
+                <option value="">All formations</option>
+                {formations.map((formation) => (
+                  <option key={formation.id} value={String(formation.id)}>{formation.name}</option>
+                ))}
+              </select>
+              {(query || serviceFilter || formationFilter) && (
                 <button
                   type="button"
                   onClick={() => {
                     setQuery("");
                     setServiceFilter("");
+                    setFormationFilter("");
                   }}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
                 >
@@ -579,12 +578,12 @@ export default function UnitDirectory({ user }) {
     setLoading(true);
     setLoadError("");
     try {
-      const [unitRes, formationRes] = await Promise.all([
-        formationService.units({ page_size: 1000 }),
-        formationService.formations(),
+      const [loadedUnits, loadedFormations] = await Promise.all([
+        fetchAllPages(formationService.units),
+        fetchAllPages(formationService.formations),
       ]);
-      setUnits(toArray(unitRes.data));
-      setFormations(toArray(formationRes.data));
+      setUnits(loadedUnits);
+      setFormations(loadedFormations);
     } catch {
       setLoadError("Failed to load units.");
     } finally {
@@ -595,8 +594,9 @@ export default function UnitDirectory({ user }) {
   useEffect(() => scheduleAfterPaint(loadDirectory), [loadDirectory]);
 
   const handleCreate = async (payload) => {
-    await formationService.createUnit(payload);
+    const response = await formationService.createUnit(payload);
     await loadDirectory();
+    return response.data;
   };
 
   const handleUpdate = async (id, payload) => {
