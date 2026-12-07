@@ -145,6 +145,7 @@ function targetForRole(role, user) {
     detachment: "detachment_ic",
     det_cmdr: "detachment_commander",
     ic_cases: "ic_cases",
+    ic_cases_2ic: "ic_cases",
     hob: "hob",
     adj: "adj",
     co: "co",
@@ -238,9 +239,9 @@ function forwardOptionsFor(user, caseObj) {
     options = FORWARD_OPTIONS.filter((option) => option.value === "ic_cases");
     return removeAlreadyForwardedOptions(brief, options);
   }
-  if (["detachment", "det_cmdr", "ic_cases"].includes(user?.role)
+  if (["detachment", "det_cmdr", "ic_cases", "ic_cases_2ic"].includes(user?.role)
     && (currentTarget === targetForRole(user?.role, user) || hasForwardStageAccess(user, caseObj))
-    && (user?.role !== "ic_cases" || user?.detachment || user?.company_id)) {
+    && (!["ic_cases", "ic_cases_2ic"].includes(user?.role) || user?.detachment || user?.company_id)) {
     options = FORWARD_OPTIONS.filter((option) => ["company_2ic", "company_oc"].includes(option.value));
     return removeAlreadyForwardedOptions(brief, options);
   }
@@ -316,7 +317,7 @@ export default function Briefs({ user }) {
   const [tableSearch, setTableSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("all");
   const canCreateBrief = ["investigator", "company_cmd"].includes(user?.role);
-  const isAdminViewer = user?.role === "admin" || user?.role === "mpc_hqs" || user?.is_superuser;
+  const isAdminViewer = ["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role) || user?.is_superuser;
   const showForwardedFromColumn = !canCreateBrief;
   useAutoDismiss(notice, setNotice);
   useAutoDismiss(error, setError);

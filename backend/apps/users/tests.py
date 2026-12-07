@@ -415,6 +415,187 @@ class UserManagementPermissionTests(APITestCase):
         self.assertEqual(created.company, self.company)
         self.assertIsNone(created.detachment)
 
+    def test_battalion_admin_can_create_company_scoped_ic_cases_2ic_user(self):
+        self.client.force_authenticate(self.battalion_admin)
+
+        response = self.client.post(
+            self.user_list_url,
+            {
+                **self.user_payload("700133"),
+                "role": User.Role.IC_CASES_2IC,
+                "company": self.company.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        created = User.objects.get(service_number="700133")
+        self.assertEqual(created.role, User.Role.IC_CASES_2IC)
+        self.assertEqual(created.company, self.company)
+
+    def test_hqs_admin_can_create_so1_ops_account(self):
+        hqs_battalion = Battalion.objects.create(
+            name="HQS OPs Battalion",
+            battalion_type=Battalion.BattalionType.HQS,
+        )
+        hqs_admin = User.objects.create_user(
+            service_number="700130",
+            password="AdminPass123!",
+            name="HQS Admin",
+            role=User.Role.ADMIN,
+            battalion=hqs_battalion,
+        )
+        self.client.force_authenticate(hqs_admin)
+
+        response = self.client.post(
+            self.user_list_url,
+            {
+                **self.user_payload("700131"),
+                "role": User.Role.SO1_OPS,
+                "battalion": hqs_battalion.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        created = User.objects.get(service_number="700131")
+        self.assertEqual(created.role, User.Role.SO1_OPS)
+        self.assertEqual(created.battalion_id, hqs_battalion.id)
+
+    def test_battalion_admin_cannot_create_so1_ops_account(self):
+        self.client.force_authenticate(self.battalion_admin)
+
+        response = self.client.post(
+            self.user_list_url,
+            {
+                **self.user_payload("700132"),
+                "role": User.Role.SO1_OPS,
+                "battalion": self.battalion.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(User.objects.filter(service_number="700132").exists())
+
+    def test_hqs_admin_cannot_create_so1_ops_account_for_non_hqs_battalion(self):
+        hqs_battalion = Battalion.objects.create(
+            name="HQS OPs Creator Battalion",
+            battalion_type=Battalion.BattalionType.HQS,
+        )
+        hqs_admin = User.objects.create_user(
+            service_number="700136",
+            password="AdminPass123!",
+            name="HQS Admin",
+            role=User.Role.ADMIN,
+            battalion=hqs_battalion,
+        )
+        self.client.force_authenticate(hqs_admin)
+
+        response = self.client.post(
+            self.user_list_url,
+            {
+                **self.user_payload("700137"),
+                "role": User.Role.SO1_OPS,
+                "battalion": self.battalion.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("battalion", response.data)
+        self.assertFalse(User.objects.filter(service_number="700137").exists())
+
+    def test_so1_ops_cannot_create_so2_ops_account(self):
+        hqs_battalion = Battalion.objects.create(
+            name="HQS OPs Restriction Battalion",
+            battalion_type=Battalion.BattalionType.HQS,
+        )
+        ops_user = User.objects.create_user(
+            service_number="700134",
+            password="AdminPass123!",
+            name="SO1 OPs",
+            role=User.Role.SO1_OPS,
+            battalion=hqs_battalion,
+        )
+        self.client.force_authenticate(ops_user)
+
+        response = self.client.post(
+            self.user_list_url,
+            {
+                **self.user_payload("700135"),
+                "role": User.Role.SO2_OPS,
+                "battalion": hqs_battalion.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(User.objects.filter(service_number="700135").exists())
+
+    def test_so1_ops_can_edit_existing_ops_account_without_reassigning_role(self):
+        hqs_battalion = Battalion.objects.create(
+            name="HQS OPs Edit Battalion",
+            battalion_type=Battalion.BattalionType.HQS,
+        )
+        ops_user = User.objects.create_user(
+            service_number="700138",
+            password="AdminPass123!",
+            name="SO1 OPs",
+            role=User.Role.SO1_OPS,
+            battalion=hqs_battalion,
+        )
+        target = User.objects.create_user(
+            service_number="700139",
+            password="AdminPass123!",
+            name="SO2 OPs",
+            role=User.Role.SO2_OPS,
+            battalion=hqs_battalion,
+        )
+        self.client.force_authenticate(ops_user)
+
+        response = self.client.patch(
+            reverse("user-detail", args=[target.id]),
+            {"name": "Updated SO2 OPs"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        target.refresh_from_db()
+        self.assertEqual(target.name, "Updated SO2 OPs")
+        self.assertEqual(target.role, User.Role.SO2_OPS)
+
+    def test_so1_ops_cannot_assign_ops_role_to_existing_account(self):
+        hqs_battalion = Battalion.objects.create(
+            name="HQS OPs Role Assignment Battalion",
+            battalion_type=Battalion.BattalionType.HQS,
+        )
+        ops_user = User.objects.create_user(
+            service_number="700140",
+            password="AdminPass123!",
+            name="SO1 OPs",
+            role=User.Role.SO1_OPS,
+            battalion=hqs_battalion,
+        )
+        target = User.objects.create_user(
+            service_number="700141",
+            password="AdminPass123!",
+            name="Personnel User",
+            role=User.Role.PERSONNEL,
+            battalion=hqs_battalion,
+        )
+        self.client.force_authenticate(ops_user)
+
+        response = self.client.patch(
+            reverse("user-detail", args=[target.id]),
+            {"role": User.Role.SO2_OPS},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        target.refresh_from_db()
+        self.assertEqual(target.role, User.Role.PERSONNEL)
+
     def test_battalion_admin_cannot_create_user_for_other_battalion_company(self):
         self.client.force_authenticate(self.battalion_admin)
 

@@ -2274,7 +2274,8 @@ export default function InvestigatorDashboard({ user }) {
   // are shown without a per-team breakdown (team cards focus on team composition)
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
   const activeFilterCfg = FILTERS.find((f) => f.key === activeFilter);
-  const isHQAdmin = user?.role === "admin" && user?.battalion_type === "hqs";
+  const isHQAdmin = ["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role)
+    && String(user?.battalion_type || "").toLowerCase() === "hqs";
 
   const handleFilterChange = (key) => {
     setActiveFilter(key);

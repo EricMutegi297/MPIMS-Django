@@ -117,6 +117,9 @@ const ROLE_LABELS = {
   guardroom_ic: "Guardroom IC",
   detachment: "Detachment IC",
   ic_cases: "IC Cases",
+  ic_cases_2ic: "2IC Cases",
+  so1_ops: "SO1 OPs",
+  so2_ops: "SO2 OPs",
   det_cmdr: "Detachment Commander",
   pltn_cmdr: "Platoon Commander",
   det_2ic: "Detachment 2IC",
@@ -137,12 +140,13 @@ const ROLE_LABELS = {
 // Navigation items in sidebar order
 function getNavItems(user) {
   const isSuperuser = !!user?.is_superuser;
-  const isHqsBnAdmin = user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() === "hqs";
+  const isHqsBnAdmin = ["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role)
+    && String(user?.battalion_type || "").toLowerCase() === "hqs";
   const isBattalionAdmin = user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() !== "hqs";
   const isSpecialBattalionAdmin = user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() === "special";
   const isBattalionCommand = ["admin", "co", "hob", "oc", "adj", "2ic"].includes(user?.role) && !!user?.battalion;
   const isUnitCommandRole = ["co", "adj", "2ic", "commandant", "ci", "si"].includes(user?.role) && !!user?.unit;
-  const caseViewerRoles = ["admin", "co", "company_cmd", "oc", "corps_cmd", "investigator", "detachment", "ic_cases", "det_cmdr", "pltn_cmdr", "det_2ic", "legal", "mpc_hqs", "cop", "adj", "2ic", "docus_clerk", "commandant", "ci", "si"];
+  const caseViewerRoles = ["admin", "co", "company_cmd", "oc", "corps_cmd", "investigator", "detachment", "ic_cases", "ic_cases_2ic", "det_cmdr", "pltn_cmdr", "det_2ic", "legal", "mpc_hqs", "so1_ops", "so2_ops", "cop", "adj", "2ic", "docus_clerk", "commandant", "ci", "si"];
   const items = [
     {
       key: "overview", label: "Overview", path: "/dashboard", exact: true, show: true,
@@ -237,7 +241,7 @@ function getNavItems(user) {
       ),
     },
     {
-      key: "users", label: "Users", path: "/dashboard/users", show: isSuperuser || ["admin", "mpc_hqs", "personnel", "detachment", "det_cmdr", "company_cmd", "pltn_cmdr", "docus_clerk"].includes(user?.role),
+      key: "users", label: "Users", path: "/dashboard/users", show: isSuperuser || ["admin", "mpc_hqs", "so1_ops", "so2_ops", "personnel", "detachment", "det_cmdr", "company_cmd", "pltn_cmdr", "docus_clerk"].includes(user?.role),
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -284,7 +288,7 @@ function getNavItems(user) {
       key: "teams",
       label: "Teams",
       path: "/dashboard/teams",
-      show: isSpecialBattalionAdmin || ["co", "company_cmd", "oc", "detachment", "ic_cases", "det_cmdr", "pltn_cmdr", "det_2ic"].includes(user?.role),
+      show: isSpecialBattalionAdmin || ["co", "company_cmd", "oc", "detachment", "ic_cases", "ic_cases_2ic", "det_cmdr", "pltn_cmdr", "det_2ic"].includes(user?.role),
       icon: (
         <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -641,10 +645,11 @@ export default function Dashboard() {
   }
 
   // Show HQDashboard for HQ battalion admins, Overview for others
-  const isHqsAdmin = user?.role === "admin" && user?.battalion_type === "hqs";
+  const isHqsAdmin = ["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role)
+    && String(user?.battalion_type || "").toLowerCase() === "hqs";
   const isCorpsCommander = ["corps_cmd", "sec_corps_cmd"].includes(user?.role);
   const isInvestigator = user?.role === "investigator";
-  const isIcCases = user?.role === "ic_cases";
+  const isIcCases = ["ic_cases", "ic_cases_2ic"].includes(user?.role);
 
   // Roles that are scoped to either a company or a battalion
   const DETACHMENT_LEVEL_ROLES = ["detachment", "det_cmdr", "pltn_cmdr", "det_2ic", "investigator", "personnel"];

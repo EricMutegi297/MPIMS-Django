@@ -5,7 +5,7 @@ from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 
-from .access import is_battalion_admin
+from .access import IC_CASES_ROLES, is_battalion_admin
 from .models import User
 
 
@@ -98,15 +98,15 @@ class UserSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"detachment": "Detachment must belong to the selected battalion."}
             )
-        if role == User.Role.IC_CASES:
+        if role in IC_CASES_ROLES:
             if not battalion:
                 raise serializers.ValidationError(
                     {"battalion": "Battalion is required for an IC Cases account."}
                 )
             if company and detachment:
-                raise serializers.ValidationError(
-                    {"company": "Assign IC Cases at only one level: battalion, company, or detachment."}
-                )
+                raise serializers.ValidationError({
+                    "company": "Assign IC Cases at only one level: battalion, company, or detachment."
+                })
         elif company:
             raise serializers.ValidationError(
                 {"company": "Direct company assignment is only supported for IC Cases accounts."}
@@ -154,15 +154,15 @@ class UserCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"company": "Company must belong to the selected battalion."}
             )
-        if role == User.Role.IC_CASES:
+        if role in IC_CASES_ROLES:
             if not scoped_battalion:
                 raise serializers.ValidationError(
                     {"battalion": "Battalion is required for an IC Cases account."}
                 )
             if company and detachment:
-                raise serializers.ValidationError(
-                    {"company": "Assign IC Cases at only one level: battalion, company, or detachment."}
-                )
+                raise serializers.ValidationError({
+                    "company": "Assign IC Cases at only one level: battalion, company, or detachment."
+                })
         elif company:
             raise serializers.ValidationError(
                 {"company": "Direct company assignment is only supported for IC Cases accounts."}

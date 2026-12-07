@@ -7,7 +7,7 @@ class InvestigationTeamViewSet(viewsets.ModelViewSet):
     def _can_manage_teams(self, user):
         if user.is_superuser:
             return True
-        if user.role == User.Role.IC_CASES and user.detachment_id:
+        if is_ic_cases_user(user) and user.detachment_id:
             return True
         if is_detachment_ic(user) and user.detachment_id:
             return True
@@ -31,7 +31,7 @@ class InvestigationTeamViewSet(viewsets.ModelViewSet):
         # IC Cases creates teams scoped to their company record.
         if is_detachment_ic(user) and user.detachment_id:
             serializer.save(battalion=user.battalion, detachment=user.detachment)
-        elif user.role == User.Role.IC_CASES and user.detachment_id:
+        elif is_ic_cases_user(user) and user.detachment_id:
             serializer.save(battalion=user.battalion, detachment=user.detachment)
         else:
             serializer.save(battalion=user.battalion)
@@ -44,7 +44,7 @@ class InvestigationTeamViewSet(viewsets.ModelViewSet):
             return InvestigationTeam.objects.prefetch_related("members").select_related("team_ic", "battalion", "detachment").filter(
                 Q(team_ic=user) | Q(members=user)
             ).distinct()
-        if user.role == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             teams = InvestigationTeam.objects.prefetch_related("members").select_related(
                 "team_ic", "battalion", "detachment"
             )
@@ -82,13 +82,13 @@ class InvestigationTeamViewSet(viewsets.ModelViewSet):
             base_users = User.objects.all()
         elif is_detachment_ic(user) and user.detachment_id:
             base_users = User.objects.filter(detachment_id=user.detachment_id)
-        elif user.role == User.Role.IC_CASES and user.detachment_id:
+        elif is_ic_cases_user(user) and user.detachment_id:
             base_users = User.objects.filter(detachment_id=user.detachment_id)
-        elif user.role == User.Role.IC_CASES and user.company_id:
+        elif is_ic_cases_user(user) and user.company_id:
             base_users = User.objects.filter(
                 Q(company_id=user.company_id) | Q(detachment__company_id=user.company_id)
             )
-        elif user.role == User.Role.IC_CASES and user.battalion_id:
+        elif is_ic_cases_user(user) and user.battalion_id:
             base_users = User.objects.filter(battalion_id=user.battalion_id)
         elif is_company_command(user):
             base_users = User.objects.filter(detachment__company_id=user.detachment.company_id)

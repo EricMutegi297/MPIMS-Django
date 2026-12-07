@@ -23,7 +23,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.cases.models import Case
-from apps.users.access import is_admin_hqs
+from apps.users.access import is_hqs_admin
 from apps.users.models import User
 
 from .models import ClearanceRequest
@@ -55,7 +55,7 @@ def can_request_unit_clearance(user):
 
 
 def can_review_clearance(user):
-    return bool(user and user.is_authenticated and (user.is_superuser or is_admin_hqs(user)))
+    return bool(user and user.is_authenticated and (user.is_superuser or is_hqs_admin(user)))
 
 
 def ongoing_cases_for_service_number(service_number):

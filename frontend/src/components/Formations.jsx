@@ -103,7 +103,8 @@ export default function Formations({ user, mode = "formations" }) {
   const [caseViewLoading, setCaseViewLoading] = useState(false);
 
   const isSuperAdmin = Boolean(user?.is_superuser);
-  const isHqsAdmin = user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() === "hqs";
+  const isHqsAdmin = ["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role)
+    && String(user?.battalion_type || "").toLowerCase() === "hqs";
   const isCorpsCommander = user?.role === "corps_cmd";
   const canViewBattalionSummary = isSuperAdmin || isHqsAdmin || isCorpsCommander;
   const showBattalionSummary = mode === "battalions" && canViewBattalionSummary;

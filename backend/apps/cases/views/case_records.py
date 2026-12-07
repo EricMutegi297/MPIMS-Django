@@ -20,6 +20,8 @@ class CaseRecordsMixin:
 
         if user.is_superuser:
             return True
+        if is_hqs_admin(user):
+            return True
         if (
             user.role == User.Role.ADMIN
             and user.battalion_id == battalion_id
@@ -28,7 +30,7 @@ class CaseRecordsMixin:
             and not user.unit_id
         ):
             return True
-        if user.role == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             return Case.objects.filter(pk=case.pk).filter(ic_cases_scope_q(user)).exists()
         if user.role == User.Role.CO:
             return (
@@ -101,7 +103,7 @@ class CaseRecordsMixin:
                 unit__isnull=True,
             )
             | Q(
-                role=User.Role.IC_CASES,
+                role__in=IC_CASES_ROLES,
                 battalion_id=battalion_id,
                 company__isnull=True,
                 detachment__isnull=True,
@@ -109,15 +111,15 @@ class CaseRecordsMixin:
         )
         if case.tasked_company_id:
             recipient_scope |= Q(
-                role=User.Role.IC_CASES,
+                role__in=IC_CASES_ROLES,
                 company_id=case.tasked_company_id,
             ) | Q(
-                role=User.Role.IC_CASES,
+                role__in=IC_CASES_ROLES,
                 detachment__company_id=case.tasked_company_id,
             )
         if case.tasked_detachment_id:
             recipient_scope |= Q(
-                role=User.Role.IC_CASES,
+                role__in=IC_CASES_ROLES,
                 detachment_id=case.tasked_detachment_id,
             )
         if case.tasked_battalion_id == battalion_id and not case.tasked_company_id and not case.tasked_detachment_id:

@@ -15,6 +15,9 @@ const ROLE_LABELS = {
   guardroom_ic: "Guardroom IC",
   detachment:   "Detachment IC",
   ic_cases:     "IC Cases",
+  ic_cases_2ic: "2IC Cases",
+  so1_ops:      "SO1 OPs",
+  so2_ops:      "SO2 OPs",
   det_cmdr:     "Detachment Commander",
   pltn_cmdr:    "Platoon Commander",
   det_2ic:      "Detachment 2IC",
@@ -44,6 +47,9 @@ const ROLE_BADGE = {
   guardroom_ic: "bg-orange-500/20 text-orange-400",
   detachment:   "bg-teal-500/20 text-teal-400",
   ic_cases:     "bg-cyan-500/20 text-cyan-300",
+  ic_cases_2ic: "bg-cyan-500/20 text-cyan-200",
+  so1_ops:      "bg-orange-500/20 text-orange-300",
+  so2_ops:      "bg-orange-500/20 text-orange-200",
   personnel:    "bg-gray-500/20 text-gray-400",
   legal:        "bg-pink-500/20 text-pink-400",
   order_nco:    "bg-cyan-500/20 text-cyan-400",
@@ -199,8 +205,9 @@ export default function Users({ user }) {
   const [roleFilter, setRoleFilter] = useState("all");
   useAutoDismiss(error, setError);
 
-  const isHqsAdmin      = user?.role === "admin" && user?.battalion_type === "hqs";
+  const isHqsAdmin      = ["admin", "so1_ops", "so2_ops"].includes(user?.role) && user?.battalion_type === "hqs";
   const isSuperuser     = Boolean(user?.is_superuser);
+  const canAssignOpsRoles = isSuperuser || (user?.role === "admin" && user?.battalion_type === "hqs");
   const isBattalionAdmin = user?.role === "admin" && !isHqsAdmin && !isSuperuser;
   const isDetachmentIC  = user?.role === "detachment";
   const isDocusClerk    = user?.role === "docus_clerk";
@@ -213,9 +220,9 @@ export default function Users({ user }) {
   const canDeleteUsers  = isSuperuser || isHqsAdmin || isBattalionAdmin || isDocusClerk;
   // Roles each actor type can assign
   const ASSIGNABLE_ROLES = isSuperuser || isHqsAdmin
-    ? ["admin","co","company_cmd","oc","corps_cmd","sec_corps_cmd","investigator","duty_officer","hob","guardroom_ic","detachment","ic_cases","det_cmdr","pltn_cmdr","det_2ic","personnel","legal","order_nco","mpc_hqs","bsm","cop","adj","2ic","docus_clerk","commandant","ci","si"]
+    ? ["admin","co","company_cmd","oc","corps_cmd","sec_corps_cmd","investigator","duty_officer","hob","guardroom_ic","detachment","ic_cases","ic_cases_2ic","det_cmdr","pltn_cmdr","det_2ic","personnel","legal","order_nco","mpc_hqs",...(canAssignOpsRoles ? ["so1_ops","so2_ops"] : []),"bsm","cop","adj","2ic","docus_clerk","commandant","ci","si"]
     : isBattalionAdmin
-    ? ["co","company_cmd","oc","detachment","ic_cases","det_cmdr","pltn_cmdr","det_2ic","personnel","investigator","hob","adj","2ic","docus_clerk"]
+    ? ["co","company_cmd","oc","detachment","ic_cases","ic_cases_2ic","det_cmdr","pltn_cmdr","det_2ic","personnel","investigator","hob","adj","2ic","docus_clerk"]
     : isCompanyUserManager
     ? ["detachment","det_cmdr","pltn_cmdr","det_2ic","personnel","investigator"]
     : isDocusClerk
@@ -229,7 +236,7 @@ export default function Users({ user }) {
     isSuperuser || isHqsAdmin
       ? Object.keys(ROLE_LABELS)
       : isBattalionAdmin
-      ? ["co","company_cmd","oc","detachment","ic_cases","det_cmdr","pltn_cmdr","det_2ic","personnel","investigator","hob","adj","2ic","docus_clerk"]
+    ? ["co","company_cmd","oc","detachment","ic_cases","ic_cases_2ic","det_cmdr","pltn_cmdr","det_2ic","personnel","investigator","hob","adj","2ic","docus_clerk"]
       : isCompanyUserManager || isDetachmentUserManager
       ? Object.keys(ROLE_LABELS)
       : isDocusClerk
@@ -361,7 +368,7 @@ export default function Users({ user }) {
       role: u.role || "",
       detachment: String(u.detachment ?? ""),
       company: String(u.company ?? ""),
-      ic_cases_scope: u.role === "ic_cases"
+      ic_cases_scope: ["ic_cases", "ic_cases_2ic"].includes(u.role)
         ? (u.detachment ? "detachment" : u.company ? "company" : "battalion")
         : "battalion",
       is_active: u.is_active,
@@ -384,7 +391,7 @@ export default function Users({ user }) {
     try {
       const payload = { ...editForm };
       delete payload.ic_cases_scope;
-      if (editForm.role === "ic_cases") {
+      if (["ic_cases", "ic_cases_2ic"].includes(editForm.role)) {
         if (editForm.ic_cases_scope === "company") {
           payload.detachment = null;
           if (!payload.company) {
@@ -451,7 +458,7 @@ export default function Users({ user }) {
     try {
       const payload = { ...form };
       delete payload.ic_cases_scope;
-      if (form.role === "ic_cases") {
+      if (["ic_cases", "ic_cases_2ic"].includes(form.role)) {
         if (form.ic_cases_scope === "company") {
           payload.detachment = "";
           if (!payload.company) {
@@ -854,9 +861,9 @@ export default function Users({ user }) {
                       role: newRole,
                       battalion: isGlobalRole || needsUnit ? "" : form.battalion,
                       detachment: clearDet || isGlobalRole || needsUnit ? "" : form.detachment,
-                      company: newRole === "ic_cases" ? form.company : "",
-                      ic_cases_scope: newRole === "ic_cases"
-                        ? (form.role === "ic_cases" ? form.ic_cases_scope : "battalion")
+                      company: ["ic_cases", "ic_cases_2ic"].includes(newRole) ? form.company : "",
+                      ic_cases_scope: ["ic_cases", "ic_cases_2ic"].includes(newRole)
+                        ? (["ic_cases", "ic_cases_2ic"].includes(form.role) ? form.ic_cases_scope : "battalion")
                         : "battalion",
                       unit: needsUnit ? (isDocusClerk ? String(user?.unit ?? "") : form.unit) : "",
                     });
@@ -965,7 +972,7 @@ export default function Users({ user }) {
                   </select>
                 </div>
               )}
-              {form.role === "ic_cases" && (
+              {["ic_cases", "ic_cases_2ic"].includes(form.role) && (
                 <div className="col-span-2 space-y-3">
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">IC Cases scope *</label>
@@ -1101,15 +1108,15 @@ export default function Users({ user }) {
                       detachment: DETACHMENT_LEVEL_ROLES.includes(nextRole)
                         ? editForm.detachment
                         : "",
-                      company: nextRole === "ic_cases" ? editForm.company : "",
-                      ic_cases_scope: nextRole === "ic_cases"
-                        ? (editForm.role === "ic_cases" ? editForm.ic_cases_scope : "battalion")
+                      company: ["ic_cases", "ic_cases_2ic"].includes(nextRole) ? editForm.company : "",
+                      ic_cases_scope: ["ic_cases", "ic_cases_2ic"].includes(nextRole)
+                        ? (["ic_cases", "ic_cases_2ic"].includes(editForm.role) ? editForm.ic_cases_scope : "battalion")
                         : "battalion",
                     });
                     if (DETACHMENT_LEVEL_ROLES.includes(nextRole) && editTarget?.battalion) {
                       loadDetachments(String(editTarget.battalion));
                     }
-                    if (nextRole === "ic_cases" && editTarget?.battalion) {
+                    if (["ic_cases", "ic_cases_2ic"].includes(nextRole) && editTarget?.battalion) {
                       loadCompanies(String(editTarget.battalion));
                       loadDetachments(String(editTarget.battalion));
                     }
@@ -1149,7 +1156,7 @@ export default function Users({ user }) {
                   </select>
                 </div>
               )}
-              {editForm.role === "ic_cases" && (
+              {["ic_cases", "ic_cases_2ic"].includes(editForm.role) && (
                 <div className="col-span-2 space-y-3">
                   {isSuperuser || isHqsAdmin || isBattalionAdmin ? (
                     <>

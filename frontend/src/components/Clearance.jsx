@@ -26,7 +26,7 @@ function formatDate(value) {
 export default function Clearance({ user }) {
   const isHqsAdmin = Boolean(
     user?.is_superuser ||
-    (user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() === "hqs")
+    (["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role) && String(user?.battalion_type || "").toLowerCase() === "hqs")
   );
   const canSubmitRequest = Boolean(
     (user?.unit || user?.unit_id) &&

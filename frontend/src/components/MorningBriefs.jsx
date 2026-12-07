@@ -304,7 +304,7 @@ export default function MorningBriefs({ user }) {
   const canConvertToCase =
     user?.is_superuser ||
     user?.role === "mpc_hqs" ||
-    (user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() === "hqs");
+    (["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role) && String(user?.battalion_type || "").toLowerCase() === "hqs");
   const conversionRequiresPoliceOb = requiresPoliceStationOb(convertForm);
 
   function loadData() {

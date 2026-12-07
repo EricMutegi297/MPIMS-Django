@@ -132,9 +132,7 @@ class CaseWorkflowsMixin:
                 )
 
     def destroy(self, request, *args, **kwargs):
-        can_delete = request.user.is_superuser or (
-            request.user.role == User.Role.ADMIN and is_hqs_admin(request.user)
-        )
+        can_delete = request.user.is_superuser or is_hqs_admin(request.user)
         if not can_delete:
             raise PermissionDenied("Only HQ admin users can delete cases.")
         return super().destroy(request, *args, **kwargs)
@@ -281,7 +279,7 @@ class CaseWorkflowsMixin:
 
         recipients = set()
         if brief.forwarded_to_role == CaseBrief.ForwardRole.IC_CASES:
-            scoped_ic_cases = User.objects.filter(role=User.Role.IC_CASES, is_active=True)
+            scoped_ic_cases = User.objects.filter(role__in=IC_CASES_ROLES, is_active=True)
             if detachment_id:
                 recipients.update(scoped_ic_cases.filter(detachment_id=detachment_id))
             elif company_id:
@@ -469,7 +467,12 @@ class CaseWorkflowsMixin:
             User.objects.filter(
                 Q(is_superuser=True)
                 | Q(
-                    role__in=[User.Role.ADMIN, User.Role.MPC_HQS],
+                    role__in=[
+                        User.Role.ADMIN,
+                        User.Role.MPC_HQS,
+                        User.Role.SO1_OPS,
+                        User.Role.SO2_OPS,
+                    ],
                     battalion__battalion_type=Battalion.BattalionType.HQS,
                 ),
                 is_active=True,
@@ -515,7 +518,7 @@ class CaseWorkflowsMixin:
             detachment_id=case.tasked_detachment_id,
             role__in=[
                 User.Role.DETACHMENT,
-                User.Role.IC_CASES,
+                *IC_CASES_ROLES,
                 User.Role.DET_CMD,
             ],
             is_active=True,
@@ -540,7 +543,12 @@ class CaseWorkflowsMixin:
     def _send_served_notification(self, case, actor=None):
         """Notify HQ reviewers and accused-unit users that a case has been served."""
         hqs_admins = User.objects.filter(
-            role="admin",
+            role__in=[
+                User.Role.ADMIN,
+                User.Role.MPC_HQS,
+                User.Role.SO1_OPS,
+                User.Role.SO2_OPS,
+            ],
             battalion__battalion_type=Battalion.BattalionType.HQS,
             is_active=True,
         )
@@ -621,7 +629,7 @@ class CaseWorkflowsMixin:
             recipients.update(User.objects.filter(
                 role__in=[
                     User.Role.DETACHMENT,
-                    User.Role.IC_CASES,
+                    *IC_CASES_ROLES,
                     User.Role.DET_CMD,
                 ],
                 detachment_id=case.tasked_detachment_id,
@@ -629,13 +637,13 @@ class CaseWorkflowsMixin:
             ))
         elif case.tasked_company_id:
             recipients.update(User.objects.filter(
-                role=User.Role.IC_CASES,
+                role__in=IC_CASES_ROLES,
                 company_id=case.tasked_company_id,
                 is_active=True,
             ))
         elif case.tasked_battalion_id:
             recipients.update(User.objects.filter(
-                role=User.Role.IC_CASES,
+                role__in=IC_CASES_ROLES,
                 battalion_id=case.tasked_battalion_id,
                 company__isnull=True,
                 detachment__isnull=True,
@@ -688,7 +696,7 @@ class CaseWorkflowsMixin:
         if case.tasked_detachment_id:
             recipients.update(
                 User.objects.filter(
-                    role=User.Role.IC_CASES,
+                    role__in=IC_CASES_ROLES,
                     detachment_id=case.tasked_detachment_id,
                     is_active=True,
                 )
@@ -696,7 +704,7 @@ class CaseWorkflowsMixin:
         elif case.tasked_company_id:
             recipients.update(
                 User.objects.filter(
-                    role=User.Role.IC_CASES,
+                    role__in=IC_CASES_ROLES,
                     company_id=case.tasked_company_id,
                     is_active=True,
                 )
@@ -704,7 +712,7 @@ class CaseWorkflowsMixin:
         elif case.tasked_battalion_id:
             recipients.update(
                 User.objects.filter(
-                    role=User.Role.IC_CASES,
+                    role__in=IC_CASES_ROLES,
                     battalion_id=case.tasked_battalion_id,
                     company__isnull=True,
                     detachment__isnull=True,
@@ -761,7 +769,12 @@ class CaseWorkflowsMixin:
     def _send_close_request_notification(self, case, actor=None):
         """Notify HQ admins via dashboard notification and email when close is requested by team."""
         hq_admins = User.objects.filter(
-            role="admin",
+            role__in=[
+                User.Role.ADMIN,
+                User.Role.MPC_HQS,
+                User.Role.SO1_OPS,
+                User.Role.SO2_OPS,
+            ],
             battalion__battalion_type=Battalion.BattalionType.HQS,
             is_active=True,
         )
@@ -807,7 +820,12 @@ class CaseWorkflowsMixin:
         recipients = set(User.objects.filter(
             Q(is_superuser=True)
             | Q(
-                role__in=[User.Role.ADMIN, User.Role.MPC_HQS],
+                role__in=[
+                    User.Role.ADMIN,
+                    User.Role.MPC_HQS,
+                    User.Role.SO1_OPS,
+                    User.Role.SO2_OPS,
+                ],
                 battalion__battalion_type=Battalion.BattalionType.HQS,
             ),
             is_active=True,

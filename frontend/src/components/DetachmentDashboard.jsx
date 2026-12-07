@@ -112,7 +112,7 @@ export default function DetachmentDashboard({ user }) {
   const navigate = useNavigate();
   const detachmentId = user?.detachment_id ?? user?.detachment;
   const companyId = user?.company_id ?? user?.detachment?.company_id ?? user?.detachment_company_id ?? user?.company;
-  const isIcCases = user?.role === "ic_cases";
+  const isIcCases = ["ic_cases", "ic_cases_2ic"].includes(user?.role);
   const isDetachmentUser = DETACHMENT_ROLES.includes(user?.role) || (isIcCases && Boolean(detachmentId));
   const isCompanyCommand = (
     ["co", "company_cmd", "oc"].includes(user?.role)

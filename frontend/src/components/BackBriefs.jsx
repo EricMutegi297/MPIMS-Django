@@ -56,7 +56,7 @@ function errorText(error) {
 function canUploadBackBrief(user) {
   return Boolean(
     user?.is_superuser ||
-      ((user?.role === "admin" || user?.role === "mpc_hqs") && user?.battalion_type === "hqs")
+      (["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role) && user?.battalion_type === "hqs")
   );
 }
 

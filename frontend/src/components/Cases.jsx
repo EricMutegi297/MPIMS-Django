@@ -1934,6 +1934,7 @@ function briefTargetForUser(user) {
     detachment: "detachment_ic",
     det_cmdr: "detachment_commander",
     ic_cases: "ic_cases",
+    ic_cases_2ic: "ic_cases",
     hob: "hob",
     adj: "adj",
     co: "co",
@@ -1970,9 +1971,9 @@ function getBriefForwardOptions(user, caseObj) {
     options = BRIEF_FORWARD_OPTIONS.filter((option) => option.value === "ic_cases");
     return removeUsedBriefForwardOptions(brief, options);
   }
-  if (["detachment", "det_cmdr", "ic_cases"].includes(user?.role)
+  if (["detachment", "det_cmdr", "ic_cases", "ic_cases_2ic"].includes(user?.role)
     && (currentTarget === briefTargetForUser(user) || hasBriefForwardAccess(user, caseObj))
-    && (user?.role !== "ic_cases" || user?.detachment || user?.company_id)) {
+    && (!["ic_cases", "ic_cases_2ic"].includes(user?.role) || user?.detachment || user?.company_id)) {
     options = BRIEF_FORWARD_OPTIONS.filter((option) => ["company_2ic", "company_oc"].includes(option.value));
     return removeUsedBriefForwardOptions(brief, options);
   }
@@ -2090,6 +2091,18 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
   const [teamDeadline, setTeamDeadline] = useState("");
   const [teamSaving, setTeamSaving]   = useState(false);
   const [teamErr, setTeamErr]         = useState("");
+  const [teamTaskingNo, setTeamTaskingNo] = useState("");
+  const [teamTaskingDate, setTeamTaskingDate] = useState("");
+  const [teamTaskingFile, setTeamTaskingFile] = useState(null);
+  const [companies, setCompanies] = useState([]);
+  const [showCompanyTask, setShowCompanyTask] = useState(false);
+  const [companyTaskId, setCompanyTaskId] = useState("");
+  const [companyTaskingNo, setCompanyTaskingNo] = useState("");
+  const [companyTaskingDate, setCompanyTaskingDate] = useState("");
+  const [companyTaskingFile, setCompanyTaskingFile] = useState(null);
+  const [companyTaskSaving, setCompanyTaskSaving] = useState(false);
+  const [companyTaskErr, setCompanyTaskErr] = useState("");
+  const [companiesError, setCompaniesError] = useState("");
 
   // Status update
   const [statusSaving, setStatusSaving] = useState(false);
@@ -2185,8 +2198,13 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
   const [detachments, setDetachments] = useState([]);
 
   // ── Permissions ──────────────────────────────────────────────────
-  const isHqsAdmin  = user?.role === "admin" && user?.battalion_type === "hqs";
+  const isHqsAdmin  = ["admin", "mpc_hqs", "so1_ops", "so2_ops"].includes(user?.role)
+    && String(user?.battalion_type || "").toLowerCase() === "hqs";
   const isSuperuser = Boolean(user?.is_superuser);
+  const isIcCasesUser = ["ic_cases", "ic_cases_2ic"].includes(user?.role);
+  const canTaskCompany = isIcCasesUser
+    && String(user?.battalion_type || "").toLowerCase() === "normal"
+    && Boolean(user?.battalion_id || user?.battalion);
   const canCreate   = isHqsAdmin || isSuperuser;
   const canTask     = isHqsAdmin || isSuperuser;
   const canManageCases = isHqsAdmin || isSuperuser;
@@ -2197,7 +2215,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
   const criminalAssignmentLabel = CRIMINAL_CASE_TYPE_LABELS[activeCriminalTypeFilter] || "Criminal Offence";
   // Battalion admin/CO who is NOT HQS can assign teams
   const canAssignTeam = !isHqsAdmin && !isSuperuser &&
-    ["admin", "co", "company_cmd", "oc", "detachment", "ic_cases", "det_cmdr", "pltn_cmdr", "det_2ic"].includes(user?.role);
+    ["admin", "co", "company_cmd", "oc", "detachment", "ic_cases", "ic_cases_2ic", "det_cmdr", "pltn_cmdr", "det_2ic"].includes(user?.role);
   const isInvestigator = user?.role === "investigator";
   const canAttachBrief = isInvestigator || user?.role === "company_cmd";
   const isAccusedUnitUser = Boolean(user?.unit_id || user?.unit) && ["adj", "co", "2ic", "commandant", "ci", "si", "docus_clerk"].includes(user?.role);
@@ -2477,6 +2495,20 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
       .then((res) => setInvestigators(toArray(res.data).filter((u) => u.role === "investigator" && u.is_active !== false)))
       .catch(() => setInvestigators([]));
   }, [selectedId, selected?.tasked_detachment, selected?.tasked_company, selected?.tasked_battalion, user?.detachment_id, user?.detachment, user?.company_id, user?.battalion_id, user?.battalion]);
+
+  useEffect(() => {
+    if (!canTaskCompany) return;
+    formationService
+      .companies({ battalion: user?.battalion_id || user?.battalion, page_size: 300 })
+      .then((res) => {
+        setCompanies(toArray(res.data));
+        setCompaniesError("");
+      })
+      .catch(() => {
+        setCompanies([]);
+        setCompaniesError("Failed to load companies for your battalion.");
+      });
+  }, [canTaskCompany, user?.battalion_id, user?.battalion]);
 
   // Keep table status in sync with dashboard card links (?status=...)
   useEffect(() => {
@@ -2919,11 +2951,20 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     setServeAbstractFile(null);
     setShowTask(false);
     setTaskModalMode(false);
+    setShowCompanyTask(false);
+    setCompanyTaskId(c?.tasked_company ? String(c.tasked_company) : "");
+    setCompanyTaskingNo("");
+    setCompanyTaskingDate("");
+    setCompanyTaskingFile(null);
+    setCompanyTaskErr("");
     setShowTeam(false);
     setAssignmentMode(c?.assigned_team ? "team" : "io");
     setTeamId(c?.assigned_team ? String(c.assigned_team) : "");
     setIoId(c?.assigned_to ? String(c.assigned_to) : "");
     setTeamDeadline(normalizeDateForApi(c?.investigation_deadline));
+    setTeamTaskingNo("");
+    setTeamTaskingDate("");
+    setTeamTaskingFile(null);
     setTaskErr("");
     setTeamErr("");
     setStatusErr("");
@@ -3790,24 +3831,86 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     }
   }
 
+  async function handleTaskToCompany(e) {
+    e.preventDefault();
+    if (!companyTaskId) { setCompanyTaskErr("Select a company."); return; }
+    if (!companyTaskingNo.trim()) { setCompanyTaskErr("Enter the Tasking REF No."); return; }
+    if (!companyTaskingFile) { setCompanyTaskErr("Attach a tasking letter."); return; }
+    const normalized = parseDisplayDateForApi(companyTaskingDate);
+    if (!isApiDate(normalized)) { setCompanyTaskErr("Select a valid tasking date."); return; }
+    setCompanyTaskSaving(true);
+    setCompanyTaskErr("");
+    const now = new Date();
+    const taskingDateTime = `${normalized}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+    const formData = new FormData();
+    formData.append("tasked_battalion", String(selected.tasked_battalion || user?.battalion_id || user?.battalion));
+    formData.append("tasked_company", companyTaskId);
+    formData.append("tasking_no", companyTaskingNo.trim());
+    formData.append("tasking_letter", companyTaskingFile);
+    formData.append("tasking_date", taskingDateTime);
+    formData.append("status", "tasked");
+    try {
+      const res = await caseService.update(selected.id, formData);
+      refreshSelected(res.data);
+      loadCases();
+      loadCaseCounts();
+      setShowCompanyTask(false);
+      setCompanyTaskingNo("");
+      setCompanyTaskingDate("");
+      setCompanyTaskingFile(null);
+      showToast("Case tasked to company successfully.", "success");
+    } catch (err) {
+      const data = err?.response?.data;
+      const message = data && typeof data === "object"
+        ? Object.entries(data).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : value}`).join(" | ")
+        : (typeof data === "string" && data.trim() ? data : "Failed to task case to company.");
+      setCompanyTaskErr(message);
+      showToast(message, "error");
+    } finally {
+      setCompanyTaskSaving(false);
+    }
+  }
+
   // ── Assign team ───────────────────────────────────────────────────
   async function handleAssignTeam(e) {
     e.preventDefault();
     if (assignmentMode === "team" && !teamId) { setTeamErr("Select a team."); return; }
     if (assignmentMode === "io" && !ioId) { setTeamErr("Select an IO."); return; }
     if (!teamDeadline) { setTeamErr("Investigation deadline is required."); return; }
+    if (isIcCasesUser) {
+      if (!teamTaskingNo.trim()) { setTeamErr("Enter the Tasking REF No."); return; }
+      if (!teamTaskingFile) { setTeamErr("Attach a tasking letter."); return; }
+      if (!isApiDate(parseDisplayDateForApi(teamTaskingDate))) { setTeamErr("Select a valid tasking date."); return; }
+    }
     setTeamSaving(true);
     setTeamErr("");
     try {
-      const payload = {
-        investigation_deadline: teamDeadline,
-      };
+      const payload = isIcCasesUser ? new FormData() : { investigation_deadline: teamDeadline };
       if (assignmentMode === "io") {
-        payload.assigned_to = parseInt(ioId, 10);
-        payload.assigned_team = null;
+        if (isIcCasesUser) {
+          payload.append("assigned_to", ioId);
+        } else {
+          payload.assigned_to = parseInt(ioId, 10);
+          payload.assigned_team = null;
+        }
       } else {
-        payload.assigned_team = parseInt(teamId, 10);
-        payload.assigned_to = null;
+        if (isIcCasesUser) {
+          payload.append("assigned_team", teamId);
+        } else {
+          payload.assigned_team = parseInt(teamId, 10);
+          payload.assigned_to = null;
+        }
+      }
+      if (isIcCasesUser) {
+        const normalized = parseDisplayDateForApi(teamTaskingDate);
+        const now = new Date();
+        payload.append("investigation_deadline", teamDeadline);
+        payload.append("tasking_no", teamTaskingNo.trim());
+        payload.append("tasking_letter", teamTaskingFile);
+        payload.append(
+          "tasking_date",
+          `${normalized}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`
+        );
       }
       const res = await caseService.update(selected.id, payload);
       refreshSelected(res.data);
@@ -3815,6 +3918,9 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
       setTeamId("");
       setIoId("");
       setTeamDeadline("");
+      setTeamTaskingNo("");
+      setTeamTaskingDate("");
+      setTeamTaskingFile(null);
       teamService
         .workload()
         .then((res) => setWorkload(toArray(res.data)))
@@ -3822,15 +3928,10 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
       showToast("Case assigned for investigation.", "success");
     } catch (err) {
       const d = err?.response?.data;
-      setTeamErr(
-        d?.detail ||
-        d?.non_field_errors?.[0] ||
-        d?.assignment?.[0] ||
-        d?.assigned_to?.[0] ||
-        d?.assigned_team?.[0] ||
-        d?.investigation_deadline?.[0] ||
-        "Failed to assign case."
-      );
+      const message = d && typeof d === "object"
+        ? Object.entries(d).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : value}`).join(" | ")
+        : (typeof d === "string" && d.trim() ? d : "Failed to assign case.");
+      setTeamErr(message);
     } finally {
       setTeamSaving(false);
     }
@@ -6156,6 +6257,77 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
             )}
 
             {/* Battalion Admin/CO: Assign IO or Team */}
+            {canTaskCompany && selected.status === "tasked" && (
+              <div className="border-t border-gray-700 pt-4 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCompanyTask((open) => !open);
+                    setCompanyTaskErr("");
+                  }}
+                  className="px-4 py-2 bg-yellow-700 hover:bg-yellow-800 text-white rounded-lg text-sm font-medium transition-colors"
+                >
+                  {showCompanyTask ? "Cancel Company Tasking" : "Task to Company"}
+                </button>
+                {showCompanyTask && (
+                  <form onSubmit={handleTaskToCompany} className="bg-gray-700/40 rounded-lg p-4 space-y-3">
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Company *</label>
+                      <select
+                        value={companyTaskId}
+                        onChange={(event) => setCompanyTaskId(event.target.value)}
+                        className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded px-3 py-2"
+                      >
+                        <option value="">Select company...</option>
+                        {companies.map((company) => (
+                          <option key={company.id} value={company.id}>{company.name}</option>
+                        ))}
+                      </select>
+                      {companies.length === 0 && (
+                        <p className={`text-xs mt-2 ${companiesError ? "text-red-400" : "text-orange-400"}`}>
+                          {companiesError || "No companies found in your battalion."}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Tasking REF No *</label>
+                      <input
+                        value={companyTaskingNo}
+                        onChange={(event) => setCompanyTaskingNo(event.target.value)}
+                        className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded px-3 py-2"
+                        placeholder="Enter tasking reference number"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 block mb-1">Tasking Date *</label>
+                      <input
+                        type="date"
+                        value={companyTaskingDate}
+                        onChange={(event) => setCompanyTaskingDate(event.target.value)}
+                        className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded px-3 py-2"
+                      />
+                    </div>
+                    <ScannableFileInput
+                      label="Tasking Letter *"
+                      file={companyTaskingFile}
+                      onFileChange={setCompanyTaskingFile}
+                      onScanError={setCompanyTaskErr}
+                      documentType="tasking-letter"
+                      disabled={companyTaskSaving}
+                    />
+                    <ErrMsg msg={companyTaskErr} />
+                    <button
+                      type="submit"
+                      disabled={companyTaskSaving || !companyTaskId || !companyTaskingNo.trim() || !companyTaskingDate || !companyTaskingFile}
+                      className="w-full py-2 bg-yellow-700 hover:bg-yellow-800 disabled:opacity-50 text-white rounded text-sm font-medium"
+                    >
+                      {companyTaskSaving ? "Tasking..." : "Submit Company Tasking"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
             {canAssignTeam && selected.status === "tasked" && (
               <div className="border-t border-gray-700 pt-4 space-y-3">
                 <button
@@ -6240,6 +6412,36 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                         className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded px-3 py-2"
                       />
                     </div>
+                    {isIcCasesUser && (
+                      <>
+                        <div>
+                          <label className="text-xs text-gray-400 block mb-1">Tasking REF No *</label>
+                          <input
+                            value={teamTaskingNo}
+                            onChange={(event) => setTeamTaskingNo(event.target.value)}
+                            className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded px-3 py-2"
+                            placeholder="Enter tasking reference number"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-gray-400 block mb-1">Tasking Date *</label>
+                          <input
+                            type="date"
+                            value={teamTaskingDate}
+                            onChange={(event) => setTeamTaskingDate(event.target.value)}
+                            className="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded px-3 py-2"
+                          />
+                        </div>
+                        <ScannableFileInput
+                          label="Tasking Letter *"
+                          file={teamTaskingFile}
+                          onFileChange={setTeamTaskingFile}
+                          onScanError={setTeamErr}
+                          documentType="tasking-letter"
+                          disabled={teamSaving}
+                        />
+                      </>
+                    )}
                     <ErrMsg msg={teamErr} />
                     <button
                       type="submit"

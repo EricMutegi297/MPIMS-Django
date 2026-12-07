@@ -235,9 +235,7 @@ class IncidentViewSet(viewsets.ModelViewSet):
     def _can_convert_to_case(self, user):
         if user.is_superuser:
             return True
-        if user.role == User.Role.MPC_HQS:
-            return True
-        return user.role == User.Role.ADMIN and getattr(user.battalion, "battalion_type", "") == "hqs"
+        return is_hqs_admin(user)
 
     def _can_manage_incidents(self, user):
         return bool(user and user.is_authenticated and (user.is_superuser or is_hqs_admin(user)))

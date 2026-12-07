@@ -45,7 +45,7 @@ class CaseAccessMixin:
             return False
         if is_company_command(user):
             return Case.objects.filter(pk=case_obj.pk).filter(company_case_scope_q(user)).exists()
-        if user.role == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             return Case.objects.filter(pk=case_obj.pk).filter(ic_cases_scope_q(user)).exists()
         if is_scoped_to_company(user):
             return Case.objects.filter(pk=case_obj.pk).filter(company_case_scope_q(user)).exists()
@@ -104,7 +104,7 @@ class CaseAccessMixin:
                 | Q(assigned_team__members=user)
             ).distinct())
 
-        if user.role == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             return self._prepare_case_queryset(base_qs.filter(ic_cases_scope_q(user)).distinct())
 
         if is_scoped_to_company(user):
@@ -275,7 +275,12 @@ class CaseAccessMixin:
     def _notify_hq_reviewers(self, case, actor, message):
         recipients = set(User.objects.filter(
             is_active=True,
-            role__in=[User.Role.ADMIN, User.Role.MPC_HQS],
+            role__in=[
+                User.Role.ADMIN,
+                User.Role.MPC_HQS,
+                User.Role.SO1_OPS,
+                User.Role.SO2_OPS,
+            ],
             battalion__battalion_type="hqs",
         ))
         recipients.update(User.objects.filter(is_active=True, is_superuser=True))

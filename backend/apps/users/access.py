@@ -4,6 +4,7 @@ from .models import User
 
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+IC_CASES_ROLES = {User.Role.IC_CASES, User.Role.IC_CASES_2IC}
 READ_ONLY_COMMAND_ROLES = {User.Role.ADJ, User.Role.CORPS_CMD}
 TODO_BATTALION_MANAGER_ROLES = {User.Role.ADMIN, User.Role.ADJ}
 TODO_CORPS_MANAGER_ROLES = {User.Role.SEC_CORPS_CMD}
@@ -61,6 +62,10 @@ COMPANY_USER_MANAGER_ROLES = {User.Role.COMPANY_CMD, User.Role.PLT_CMD}
 DETACHMENT_USER_MANAGER_ROLES = {User.Role.DETACHMENT, User.Role.DET_CMD}
 
 
+def is_ic_cases_user(user):
+    return bool(user and user.is_authenticated and user.role in IC_CASES_ROLES)
+
+
 def is_corps_commander(user):
     return bool(user and user.is_authenticated and user.role == User.Role.CORPS_CMD)
 
@@ -69,7 +74,12 @@ def is_hqs_admin(user):
     return bool(
         user
         and user.is_authenticated
-        and user.role in {User.Role.ADMIN, User.Role.MPC_HQS}
+        and user.role in {
+            User.Role.ADMIN,
+            User.Role.MPC_HQS,
+            User.Role.SO1_OPS,
+            User.Role.SO2_OPS,
+        }
         and user.battalion is not None
         and getattr(user.battalion, "battalion_type", None) == "hqs"
     )
@@ -138,26 +148,89 @@ def is_scoped_to_company(user):
 
 
 def ic_cases_scope_q(user):
-    if not user or not user.is_authenticated:
+    if not is_ic_cases_user(user):
         return Q(pk__in=[])
     if user.detachment_id:
-        return (
-            Q(tasked_detachment_id=user.detachment_id)
-            | Q(assigned_to__detachment_id=user.detachment_id)
+        company_id = user_company_id(user)
+        assigned_scope = (
+            Q(assigned_to__detachment_id=user.detachment_id)
             | Q(assigned_team__detachment_id=user.detachment_id)
         )
-    if user.company_id:
-        return company_case_scope_q(user)
-    if user.battalion_id:
+        no_assignment = Q(assigned_to__isnull=True, assigned_team__isnull=True)
+        valid_battalion = (
+            Q(tasked_battalion__isnull=True)
+            | Q(tasked_battalion_id=user.battalion_id)
+        )
         return (
-            Q(tasked_battalion_id=user.battalion_id)
-            | Q(tasked_company__battalion_id=user.battalion_id)
-            | Q(tasked_detachment__company__battalion_id=user.battalion_id)
-            | Q(assigned_to__battalion_id=user.battalion_id)
+            (
+                (
+                    Q(tasked_detachment_id=user.detachment_id)
+                    & (no_assignment | assigned_scope)
+                )
+                | (
+                    Q(
+                        tasked_detachment__isnull=True,
+                        tasked_company_id=company_id,
+                    )
+                    & assigned_scope
+                )
+            ) & valid_battalion
+            | Q(
+                tasked_battalion__isnull=True,
+                tasked_company__isnull=True,
+                tasked_detachment__isnull=True,
+            ) & assigned_scope
+        )
+    if user.company_id:
+        company_id = user.company_id
+        assigned_scope = (
+            Q(assigned_to__company_id=company_id)
+            | Q(assigned_to__detachment__company_id=company_id)
+            | Q(assigned_team__detachment__company_id=company_id)
+        )
+        no_assignment = Q(assigned_to__isnull=True, assigned_team__isnull=True)
+        valid_battalion = (
+            Q(tasked_battalion__isnull=True)
+            | Q(tasked_battalion_id=user.battalion_id)
+        )
+        return (
+            (
+                (
+                    Q(tasked_company_id=company_id)
+                    | Q(tasked_detachment__company_id=company_id)
+                )
+                & valid_battalion
+                & (no_assignment | assigned_scope)
+            )
+            | Q(
+                tasked_battalion__isnull=True,
+                tasked_company__isnull=True,
+                tasked_detachment__isnull=True,
+            ) & assigned_scope
+        )
+    if user.battalion_id:
+        assigned_scope = (
+            Q(assigned_to__battalion_id=user.battalion_id)
             | Q(assigned_to__company__battalion_id=user.battalion_id)
             | Q(assigned_to__detachment__company__battalion_id=user.battalion_id)
             | Q(assigned_team__battalion_id=user.battalion_id)
             | Q(assigned_team__detachment__company__battalion_id=user.battalion_id)
+        )
+        no_assignment = Q(assigned_to__isnull=True, assigned_team__isnull=True)
+        return (
+            (
+                (
+                    Q(tasked_battalion_id=user.battalion_id)
+                    | Q(tasked_company__battalion_id=user.battalion_id)
+                    | Q(tasked_detachment__company__battalion_id=user.battalion_id)
+                )
+                & (no_assignment | assigned_scope)
+            )
+            | Q(
+                tasked_battalion__isnull=True,
+                tasked_company__isnull=True,
+                tasked_detachment__isnull=True,
+            ) & assigned_scope
         )
     return Q(pk__in=[])
 

@@ -171,7 +171,7 @@ class CaseActionsMixin:
     def _brief_case_scope(self, user, qs):
         if has_global_read_access(user):
             return qs
-        if getattr(user, "role", None) == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             return qs
         if getattr(user, "role", None) == User.Role.COMPANY_CMD:
             return qs
@@ -198,7 +198,7 @@ class CaseActionsMixin:
 
     def _brief_forward_target_for_role(self, user):
         role = getattr(user, "role", None)
-        if role == User.Role.IC_CASES:
+        if role in IC_CASES_ROLES:
             return CaseBrief.ForwardRole.IC_CASES
         if role == User.Role.DETACHMENT:
             return CaseBrief.ForwardRole.DETACHMENT_IC
@@ -228,7 +228,7 @@ class CaseActionsMixin:
             return qs
         if getattr(user, "role", None) == User.Role.COMPANY_CMD:
             return qs.filter(company_case_scope_q(user)).distinct()
-        if getattr(user, "role", None) == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             return qs.filter(ic_cases_scope_q(user)).distinct()
 
         if getattr(user, "role", None) == User.Role.ADMIN and not has_global_read_access(user):
@@ -373,8 +373,8 @@ class CaseActionsMixin:
             else:
                 base_roles = {CaseBrief.ForwardRole.IC_CASES}
         elif (
-            role in {User.Role.DETACHMENT, User.Role.DET_CMD, User.Role.IC_CASES}
-            and (role != User.Role.IC_CASES or user.detachment_id or user_company_id(user))
+            role in ({User.Role.DETACHMENT, User.Role.DET_CMD} | IC_CASES_ROLES)
+            and (role not in IC_CASES_ROLES or user.detachment_id or user_company_id(user))
             and self._brief_role_has_history_access(user, brief)
         ):
             base_roles = {
@@ -415,7 +415,7 @@ class CaseActionsMixin:
             return False
         if user.role == User.Role.INVESTIGATOR:
             return self._can_manage_case_brief(user, case_obj)
-        if user.role == User.Role.IC_CASES:
+        if is_ic_cases_user(user):
             return Case.objects.filter(pk=case_obj.pk).filter(ic_cases_scope_q(user)).exists()
         if user.role == User.Role.COMPANY_CMD:
             return self._can_manage_case_brief(user, case_obj)

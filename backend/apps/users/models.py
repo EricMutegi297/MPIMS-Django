@@ -35,6 +35,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         GUARDROOM_IC = "guardroom_ic", "Guardroom IC"
         DETACHMENT = "detachment", "Detachment IC"
         IC_CASES = "ic_cases", "IC Cases"
+        IC_CASES_2IC = "ic_cases_2ic", "2IC Cases"
         DET_CMD = "det_cmdr", "Detachment Commander"
         PLT_CMD = "pltn_cmdr", "Platoon Commander"
         DET_TWO_IC = "det_2ic", "Detachment 2IC"

@@ -11,6 +11,7 @@ const ROLE_LABELS = {
   personnel:    "Personnel",
   detachment:   "Detachment IC",
   ic_cases:     "IC Cases",
+  ic_cases_2ic: "2IC Cases",
   det_cmdr:     "Detachment Commander",
   pltn_cmdr:    "Platoon Commander",
   det_2ic:      "Detachment 2IC",
@@ -175,7 +176,7 @@ function TeamFormFields({ name, setName, ic, onICChange, mems, toggleMem, eligib
 }
 
 export default function Teams({ user, scope = "detachment" }) {
-  const isDetachmentIC = user?.role === "detachment" || (user?.role === "ic_cases" && Boolean(user?.detachment));
+  const isDetachmentIC = user?.role === "detachment" || (["ic_cases", "ic_cases_2ic"].includes(user?.role) && Boolean(user?.detachment));
   const isBattalionScope = scope === "battalion";
   const isCompanyScope = scope === "company";
   const isSpecialBattalionAdmin = user?.role === "admin"

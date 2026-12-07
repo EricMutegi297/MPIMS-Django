@@ -778,8 +778,17 @@ class CaseApiTests(TestCase):
 
         assign_response = self.client.patch(
             reverse("case-detail", args=[company_case.id]),
-            {"assigned_to": investigator.id},
-            format="json",
+            {
+                "assigned_to": investigator.id,
+                "tasking_letter": SimpleUploadedFile(
+                    "company-assignment.pdf",
+                    b"%PDF-1.4\ncompany assignment",
+                    content_type="application/pdf",
+                ),
+                "tasking_no": "COMPANY/001/2026",
+                "tasking_date": timezone.now().isoformat(),
+            },
+            format="multipart",
         )
         self.assertEqual(assign_response.status_code, status.HTTP_200_OK, assign_response.data)
         company_case.refresh_from_db()
@@ -791,6 +800,343 @@ class CaseApiTests(TestCase):
             format="json",
         )
         self.assertEqual(unrelated_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_ic_cases_2ic_can_task_normal_battalion_case_to_company_with_documents(self):
+        normal_battalion = Battalion.objects.create(
+            name="Normal Tasking Battalion",
+            battalion_type=Battalion.BattalionType.NORMAL,
+            formation=self.formation,
+        )
+        company = Company.objects.create(
+            battalion=normal_battalion,
+            company=Company.Company.A,
+            name="Tasking Company",
+        )
+        ic_cases_2ic = User.objects.create_user(
+            "300008",
+            "test-password",
+            name="2IC Cases",
+            role=User.Role.IC_CASES_2IC,
+            battalion=normal_battalion,
+        )
+        case = Case.objects.create(
+            title="Normal battalion company tasking",
+            tasked_battalion=normal_battalion,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=ic_cases_2ic)
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.pk]),
+            {
+                "tasked_company": str(company.pk),
+                "tasking_letter": SimpleUploadedFile(
+                    "company-tasking.pdf",
+                    b"%PDF-1.4\ncompany tasking",
+                    content_type="application/pdf",
+                ),
+                "tasking_no": "COMPANY/002/2026",
+                "tasking_date": timezone.now().isoformat(),
+                "status": Case.Status.TASKED,
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        case.refresh_from_db()
+        self.assertEqual(case.tasked_company_id, company.pk)
+
+    def test_ic_cases_2ic_cannot_task_company_without_tasking_documents(self):
+        normal_battalion = Battalion.objects.create(
+            name="Normal Battalion Missing Docs",
+            battalion_type=Battalion.BattalionType.NORMAL,
+            formation=self.formation,
+        )
+        company = Company.objects.create(
+            battalion=normal_battalion,
+            company=Company.Company.A,
+            name="Missing Docs Company",
+        )
+        ic_cases_2ic = User.objects.create_user(
+            "300009",
+            "test-password",
+            name="2IC Cases Missing Docs",
+            role=User.Role.IC_CASES_2IC,
+            battalion=normal_battalion,
+        )
+        case = Case.objects.create(
+            title="Normal battalion tasking requires documents",
+            tasked_battalion=normal_battalion,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=ic_cases_2ic)
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.pk]),
+            {"tasked_company": str(company.pk)},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("tasking_letter", response.data)
+        self.assertIn("tasking_no", response.data)
+        self.assertIn("tasking_date", response.data)
+
+    def test_company_ic_cases_2ic_can_update_only_own_company_cases(self):
+        company = Company.objects.create(
+            battalion=self.special_battalion,
+            company=Company.Company.A,
+            name="2IC Cases A Company",
+        )
+        other_company = Company.objects.create(
+            battalion=self.special_battalion,
+            company=Company.Company.B,
+            name="2IC Cases B Company",
+        )
+        user = User.objects.create_user(
+            "300012",
+            "test-password",
+            name="Company 2IC Cases",
+            role=User.Role.IC_CASES_2IC,
+            battalion=self.special_battalion,
+            company=company,
+        )
+        own_investigator = User.objects.create_user(
+            "300014",
+            "test-password",
+            name="A Company Investigator",
+            role=User.Role.INVESTIGATOR,
+            battalion=self.special_battalion,
+            company=company,
+        )
+        other_investigator = User.objects.create_user(
+            "300015",
+            "test-password",
+            name="B Company Investigator",
+            role=User.Role.INVESTIGATOR,
+            battalion=self.special_battalion,
+            company=other_company,
+        )
+        own_case = Case.objects.create(
+            title="A company case",
+            tasked_company=company,
+            assigned_to=own_investigator,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        other_case = Case.objects.create(
+            title="B company case",
+            tasked_company=other_company,
+            assigned_to=other_investigator,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        cross_assigned_case = Case.objects.create(
+            title="B company case assigned to A company investigator",
+            tasked_company=other_company,
+            assigned_to=own_investigator,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=user)
+
+        own_response = self.client.patch(
+            reverse("case-detail", args=[own_case.pk]),
+            {"remarks": "Updated by company 2IC Cases."},
+            format="json",
+        )
+        other_response = self.client.patch(
+            reverse("case-detail", args=[other_case.pk]),
+            {"remarks": "Should not be permitted."},
+            format="json",
+        )
+        cross_assigned_response = self.client.patch(
+            reverse("case-detail", args=[cross_assigned_case.pk]),
+            {"remarks": "Should not be permitted."},
+            format="json",
+        )
+
+        self.assertEqual(own_response.status_code, status.HTTP_200_OK, own_response.data)
+        self.assertEqual(other_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(cross_assigned_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_battalion_ic_cases_2ic_cannot_update_other_battalion_cases(self):
+        own_battalion = Battalion.objects.create(
+            name="Own Normal Battalion",
+            battalion_type=Battalion.BattalionType.NORMAL,
+            formation=self.formation,
+        )
+        other_battalion = Battalion.objects.create(
+            name="Other Normal Battalion",
+            battalion_type=Battalion.BattalionType.NORMAL,
+            formation=self.formation,
+        )
+        own_investigator = User.objects.create_user(
+            "300016",
+            "test-password",
+            name="Own Battalion Investigator",
+            role=User.Role.INVESTIGATOR,
+            battalion=own_battalion,
+        )
+        other_investigator = User.objects.create_user(
+            "300017",
+            "test-password",
+            name="Other Battalion Investigator",
+            role=User.Role.INVESTIGATOR,
+            battalion=other_battalion,
+        )
+        user = User.objects.create_user(
+            "300013",
+            "test-password",
+            name="Battalion 2IC Cases",
+            role=User.Role.IC_CASES_2IC,
+            battalion=own_battalion,
+        )
+        own_case = Case.objects.create(
+            title="Own battalion case",
+            tasked_battalion=own_battalion,
+            assigned_to=own_investigator,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        other_case = Case.objects.create(
+            title="Other battalion case",
+            tasked_battalion=other_battalion,
+            assigned_to=other_investigator,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        cross_assigned_case = Case.objects.create(
+            title="Other battalion case assigned to own battalion investigator",
+            tasked_battalion=other_battalion,
+            assigned_to=own_investigator,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=user)
+
+        own_response = self.client.patch(
+            reverse("case-detail", args=[own_case.pk]),
+            {"remarks": "Updated by battalion 2IC Cases."},
+            format="json",
+        )
+        other_response = self.client.patch(
+            reverse("case-detail", args=[other_case.pk]),
+            {"remarks": "Should not be permitted."},
+            format="json",
+        )
+        cross_assigned_response = self.client.patch(
+            reverse("case-detail", args=[cross_assigned_case.pk]),
+            {"remarks": "Should not be permitted."},
+            format="json",
+        )
+
+        self.assertEqual(own_response.status_code, status.HTTP_200_OK, own_response.data)
+        self.assertEqual(other_response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(cross_assigned_response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_ic_cases_2ic_can_assign_special_battalion_case_with_tasking_documents(self):
+        ic_cases_2ic = User.objects.create_user(
+            "300010",
+            "test-password",
+            name="Special 2IC Cases",
+            role=User.Role.IC_CASES_2IC,
+            battalion=self.special_battalion,
+        )
+        case = Case.objects.create(
+            title="Special battalion direct assignment",
+            tasked_battalion=self.special_battalion,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=ic_cases_2ic)
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.pk]),
+            {
+                "assigned_to": str(self.investigator.pk),
+                "tasking_letter": SimpleUploadedFile(
+                    "special-assignment.pdf",
+                    b"%PDF-1.4\nspecial assignment",
+                    content_type="application/pdf",
+                ),
+                "tasking_no": "SPECIAL/001/2026",
+                "tasking_date": timezone.now().isoformat(),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        case.refresh_from_db()
+        self.assertEqual(case.assigned_to_id, self.investigator.pk)
+
+        team_case = Case.objects.create(
+            title="Special battalion team assignment",
+            tasked_battalion=self.special_battalion,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        team_response = self.client.patch(
+            reverse("case-detail", args=[team_case.pk]),
+            {
+                "assigned_team": str(self.team.pk),
+                "tasking_letter": SimpleUploadedFile(
+                    "special-team-tasking.pdf",
+                    b"%PDF-1.4\nspecial team assignment",
+                    content_type="application/pdf",
+                ),
+                "tasking_no": "SPECIAL/002/2026",
+                "tasking_date": timezone.now().isoformat(),
+            },
+            format="multipart",
+        )
+        self.assertEqual(team_response.status_code, status.HTTP_200_OK, team_response.data)
+        team_case.refresh_from_db()
+        self.assertEqual(team_case.assigned_team_id, self.team.pk)
+
+    def test_so1_ops_has_hqs_case_visibility_and_tasking_permissions(self):
+        ops_user = User.objects.create_user(
+            "300011",
+            "test-password",
+            name="SO1 OPs",
+            role=User.Role.SO1_OPS,
+            battalion=self.battalion,
+        )
+        case = Case.objects.create(
+            title="SO1 OPs HQ tasking",
+            status=Case.Status.NEW,
+            created_by=self.superuser,
+        )
+        another_case = Case.objects.create(
+            title="SO1 OPs global visibility",
+            tasked_battalion=self.special_battalion,
+            status=Case.Status.TASKED,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=ops_user)
+
+        list_response = self.client.get(reverse("case-list"))
+        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
+        visible_ids = {item["id"] for item in list_response.data["results"]}
+        self.assertEqual(visible_ids, {case.pk, another_case.pk})
+
+        task_response = self.client.patch(
+            reverse("case-detail", args=[case.pk]),
+            {
+                "tasked_battalion": str(self.special_battalion.pk),
+                "tasking_letter": SimpleUploadedFile(
+                    "ops-tasking.pdf",
+                    b"%PDF-1.4\nops tasking",
+                    content_type="application/pdf",
+                ),
+                "tasking_no": "OPS/001/2026",
+                "tasking_date": timezone.now().isoformat(),
+            },
+            format="multipart",
+        )
+        self.assertEqual(task_response.status_code, status.HTTP_200_OK, task_response.data)
 
     def test_brief_forwarding_chain_scopes_company_and_battalion_roles(self):
         company = Company.objects.create(

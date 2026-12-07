@@ -17,6 +17,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+from apps.formations.models import Battalion
 from rest_framework import status, generics, permissions
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -40,6 +41,7 @@ from .access import (
     is_detachment_user_manager,
     is_docus_clerk,
     is_hqs_admin,
+    IC_CASES_ROLES,
 )
 from .serializers import (
     ChangePasswordSerializer,
@@ -60,6 +62,7 @@ BATTALION_ADMIN_ROLES = {
     "oc",
     "detachment",
     "ic_cases",
+    "ic_cases_2ic",
     "det_cmdr",
     "pltn_cmdr",
     "det_2ic",
@@ -73,7 +76,7 @@ BATTALION_ADMIN_ROLES = {
 }
 COMPANY_MANAGER_ROLES = {
     User.Role.DETACHMENT,
-    User.Role.IC_CASES,
+    *IC_CASES_ROLES,
     User.Role.DET_CMD,
     User.Role.PLT_CMD,
     User.Role.DET_TWO_IC,
@@ -90,7 +93,7 @@ CORPS_COMMANDER_MANAGEMENT_ERROR = (
 
 
 def can_manage_corps_commander_account(user):
-    return bool(user and user.is_authenticated and (user.is_superuser or is_admin_hqs(user)))
+    return bool(user and user.is_authenticated and (user.is_superuser or is_hqs_admin(user)))
 
 
 def enforce_docus_clerk_unit_limit(unit, actor=None, exclude_user_id=None):
@@ -627,8 +630,15 @@ def reset_password_reset_confirm_failures(uid, ip_address):
 def security_alert_recipients():
     return User.objects.filter(is_active=True).filter(
         Q(is_superuser=True)
-        | Q(role=User.Role.MPC_HQS)
-        | Q(role=User.Role.ADMIN, battalion__battalion_type="hqs")
+        | Q(
+            role__in=[
+                User.Role.MPC_HQS,
+                User.Role.SO1_OPS,
+                User.Role.SO2_OPS,
+                User.Role.ADMIN,
+            ],
+            battalion__battalion_type="hqs",
+        )
     ).distinct()
 
 
@@ -1319,9 +1329,14 @@ class UserListCreateView(generics.ListCreateAPIView):
             )
         if new_role == User.Role.COMPANY_CMD and not detachment:
             raise ValidationError({"detachment": "Select the company for the Company Commander account."})
-        if new_role == User.Role.IC_CASES and company and company.battalion_id != serializer.validated_data.get("battalion", actor.battalion).id:
+        if new_role in IC_CASES_ROLES and company and company.battalion_id != serializer.validated_data.get("battalion", actor.battalion).id:
             raise ValidationError({"company": "Company must belong to the selected battalion."})
 
+        if new_role in {User.Role.SO1_OPS, User.Role.SO2_OPS}:
+            if not (actor.is_superuser or is_admin_hqs(actor)):
+                raise PermissionDenied("SO 1 OPs and SO 2 OPs accounts can only be created by a superuser or HQS Admin.")
+            if getattr(serializer.validated_data.get("battalion"), "battalion_type", None) != Battalion.BattalionType.HQS:
+                raise ValidationError({"battalion": "SO 1 OPs and SO 2 OPs accounts must belong to an HQS battalion."})
         if new_role == User.Role.CORPS_CMD and not can_manage_corps_commander_account(actor):
             raise PermissionDenied(CORPS_COMMANDER_MANAGEMENT_ERROR)
 
@@ -1380,6 +1395,12 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
             and not can_manage_corps_commander_account(actor)
         ):
             raise PermissionDenied(CORPS_COMMANDER_MANAGEMENT_ERROR)
+        if new_role in {User.Role.SO1_OPS, User.Role.SO2_OPS}:
+            if new_role != current_role and not (actor.is_superuser or is_admin_hqs(actor)):
+                raise PermissionDenied("SO 1 OPs and SO 2 OPs accounts can only be assigned by a superuser or HQS Admin.")
+            battalion = serializer.validated_data.get("battalion", serializer.instance.battalion)
+            if getattr(battalion, "battalion_type", None) != Battalion.BattalionType.HQS:
+                raise ValidationError({"battalion": "SO 1 OPs and SO 2 OPs accounts must belong to an HQS battalion."})
 
         mfa_policy_fields = {"mfa_exempt", "email_otp_enabled"}
         if mfa_policy_fields.intersection(serializer.validated_data) and not actor.is_superuser:
@@ -1394,7 +1415,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
             ):
                 raise ValidationError({"detachment": "Select the company for the Company Commander account."})
             company = serializer.validated_data.get("company", serializer.instance.company)
-            if company and new_role != User.Role.IC_CASES:
+            if company and new_role not in IC_CASES_ROLES:
                 raise ValidationError({"company": "Direct company assignment is only supported for IC Cases accounts."})
             save_user()
             return

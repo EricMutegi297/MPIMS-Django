@@ -5,10 +5,12 @@ from rest_framework import serializers
 from ..models import Case, CaseCourtMartialMilestone
 from apps.formations.models import Battalion
 from apps.users.access import (
+    IC_CASES_ROLES,
     is_hqs_admin,
     is_battalion_admin,
     is_company_command,
     is_detachment_ic,
+    is_ic_cases_user,
     is_scoped_to_company,
     user_company_id,
 )
@@ -147,7 +149,7 @@ class CaseValidationMixin:
             return False
         if is_detachment_ic(user) and user.detachment_id:
             return user.detachment_id == case.tasked_detachment_id
-        if user.role == User.Role.IC_CASES and user.detachment_id:
+        if is_ic_cases_user(user) and user.detachment_id:
             return user.detachment_id == case.tasked_detachment_id
         if user.role in {User.Role.CO, User.Role.OC, User.Role.ADJ, User.Role.TWO_IC, User.Role.COMMANDANT}:
             return bool(
@@ -275,6 +277,10 @@ class CaseValidationMixin:
             "tasked_detachment",
             getattr(instance, "tasked_detachment", None),
         )
+        if not tasked_battalion and tasked_company:
+            tasked_battalion = tasked_company.battalion
+        elif not tasked_battalion and tasked_detachment:
+            tasked_battalion = tasked_detachment.company.battalion
         assigned_team_in_payload = "assigned_team" in attrs
         assigned_to_in_payload = "assigned_to" in attrs
         assigned_team = attrs.get(
@@ -449,6 +455,25 @@ class CaseValidationMixin:
         if (company_task_requested or detachment_task_requested) and user and user.is_authenticated:
             if user.is_superuser:
                 pass
+            elif is_ic_cases_user(user) and company_task_requested and not detachment_task_requested:
+                if not tasked_company:
+                    raise serializers.ValidationError(
+                        {"tasked_company": "Select a company before completing company tasking."}
+                    )
+                tasking_battalion_id = getattr(tasked_battalion, "id", None)
+                user_company = user_company_id(user)
+                if user_company and tasked_company and tasked_company.id != user_company:
+                    raise serializers.ValidationError(
+                        {"tasking": "You can only task cases to companies within your company scope."}
+                    )
+                if not user.battalion_id or user.battalion_id != tasking_battalion_id:
+                    raise serializers.ValidationError(
+                        {"tasking": "You can only task cases to companies within your battalion."}
+                    )
+                if getattr(getattr(user, "battalion", None), "battalion_type", None) != Battalion.BattalionType.NORMAL:
+                    raise serializers.ValidationError(
+                        {"tasking": "IC Cases users may task cases to companies only in a normal battalion."}
+                    )
             elif is_battalion_admin(user):
                 if user.battalion_id != getattr(tasked_battalion, "id", None):
                     raise serializers.ValidationError({"tasking": "You can only task cases within your battalion."})
@@ -515,6 +540,15 @@ class CaseValidationMixin:
         tasking_validation_requested = battalion_task_requested or (
             status_in_payload and target_status == Case.Status.TASKED
         )
+        ic_cases_tasking_requested = bool(
+            is_ic_cases_user(user)
+            and (
+                company_task_requested
+                or (assigned_team_in_payload and assigned_team)
+                or (assigned_to_in_payload and assigned_to)
+            )
+        )
+        tasking_validation_requested = tasking_validation_requested or ic_cases_tasking_requested
         if tasking_validation_requested and not tasked_battalion:
             raise serializers.ValidationError(
                 {"tasked_battalion": "Select a battalion before completing tasking."}
@@ -534,6 +568,18 @@ class CaseValidationMixin:
             raise serializers.ValidationError(
                 {"tasking_no": "Tasking REF No is required before this case can be tasked."}
             )
+
+        if ic_cases_tasking_requested:
+            missing_tasking_fields = {}
+            for field, value, message in (
+                ("tasking_letter", attrs.get("tasking_letter"), "Attach a tasking letter."),
+                ("tasking_date", attrs.get("tasking_date"), "Tasking date and time is required."),
+                ("tasking_no", attrs.get("tasking_no"), "Tasking REF No is required."),
+            ):
+                if not value or (field == "tasking_no" and self._blank(value)):
+                    missing_tasking_fields[field] = message
+            if missing_tasking_fields:
+                raise serializers.ValidationError(missing_tasking_fields)
 
         if (
             battalion_task_requested
@@ -566,7 +612,7 @@ class CaseValidationMixin:
                 or is_battalion_admin(user)
                 or is_company_command(user)
                 or is_detachment_ic(user)
-                or user.role == User.Role.IC_CASES
+                or is_ic_cases_user(user)
             )
             if not can_assign_case:
                 raise serializers.ValidationError({"assignment": "You are not allowed to assign cases for investigation."})
@@ -581,7 +627,7 @@ class CaseValidationMixin:
             elif is_detachment_ic(user):
                 if not tasked_detachment or user.detachment_id != tasked_detachment.id:
                     raise serializers.ValidationError({"assignment": "Detachment commanders can only assign cases within their own detachment."})
-            elif user.role == User.Role.IC_CASES:
+            elif is_ic_cases_user(user):
                 if user.detachment_id:
                     if not tasked_detachment or user.detachment_id != tasked_detachment.id:
                         raise serializers.ValidationError(
@@ -604,6 +650,16 @@ class CaseValidationMixin:
                     if case_battalion_id != user.battalion_id:
                         raise serializers.ValidationError(
                             {"assignment": "Battalion-level IC Cases can only assign cases within their battalion."}
+                        )
+                    battalion_type = getattr(getattr(user, "battalion", None), "battalion_type", None)
+                    if battalion_type == Battalion.BattalionType.NORMAL:
+                        if not tasked_company or tasked_company.battalion_id != user.battalion_id:
+                            raise serializers.ValidationError(
+                                {"assignment": "Task the case to a company in your battalion before assigning an IO or team."}
+                            )
+                    elif battalion_type != Battalion.BattalionType.SPECIAL:
+                        raise serializers.ValidationError(
+                            {"assignment": "Battalion-level IC Cases assignment is available only in special or normal battalions."}
                         )
                 else:
                     raise serializers.ValidationError(
@@ -634,7 +690,7 @@ class CaseValidationMixin:
                     raise serializers.ValidationError(
                         {"assigned_to": "Selected IO must belong to your company."}
                     )
-            elif user.role == User.Role.IC_CASES and user.company_id and not user.detachment_id:
+            elif is_ic_cases_user(user) and user.company_id and not user.detachment_id:
                 if assigned_team and (
                     not assigned_team.detachment_id
                     or assigned_team.detachment.company_id != user.company_id
