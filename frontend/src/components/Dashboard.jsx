@@ -250,6 +250,18 @@ function getNavItems(user) {
       ),
     },
     {
+      key: "battalion-companies",
+      label: "Coys / Companies",
+      path: "/dashboard/battalion-companies",
+      show: (isBattalionCommand || isSuperuser) && !isHqsBnAdmin && !isUnitCommandRole,
+      icon: (
+        <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+            d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9v.01M9 12v.01M9 15v.01M9 18v.01" />
+        </svg>
+      ),
+    },
+    {
       key: "battalion-detachments",
       label: "Detachments",
       path: "/dashboard/battalion-detachments",
@@ -975,6 +987,10 @@ export default function Dashboard() {
             <Route path="/graphs" element={<Graphs user={user} />} />
             <Route path="/logs" element={<AuditLogs user={user} />} />
             <Route path="/analytics" element={<Analytics user={user} />} />
+            <Route
+              path="/battalion-companies"
+              element={<DetachmentOverview user={user} initialView="companies" />}
+            />
             <Route path="/battalion-detachments" element={<DetachmentOverview user={user} />} />
           </Routes>
           {offenceModalOpen && (

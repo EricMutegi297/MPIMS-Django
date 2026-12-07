@@ -352,7 +352,7 @@ function CaseTableHead() {
 
 /* ─────────────────────── main export ──────────────────────────── */
 
-export default function DetachmentOverview({ user }) {
+export default function DetachmentOverview({ user, initialView = "detachments" }) {
   const isSuperuser = Boolean(user?.is_superuser);
   const initialBattalion = String(user?.battalion ?? user?.battalion_id ?? "");
   const [loading, setLoading]                   = useState(true);
@@ -372,7 +372,7 @@ export default function DetachmentOverview({ user }) {
   const [detachmentRows, setDetachmentRows] = useState([]);
   const [detachmentSearch, setDetachmentSearch] = useState("");
   const [selectedCompany, setSelectedCompany] = useState("");
-  const [directoryView, setDirectoryView] = useState("detachments");
+  const [directoryView, setDirectoryView] = useState(initialView);
   const [addAnotherPrompt, setAddAnotherPrompt] = useState(null);
   useAutoDismiss(message, setMessage);
   useAutoDismiss(error, setError);
@@ -454,6 +454,7 @@ export default function DetachmentOverview({ user }) {
 
   useEffect(() => { loadDetachments(); }, [loadDetachments]);
   useEffect(() => { loadCompanies(); }, [loadCompanies]);
+  useEffect(() => { setDirectoryView(initialView); }, [initialView]);
 
   const openDrill = (det, status, isChild = false) =>
     setDrill({ detId: det.id, detName: companyLabel(det), company: det.company, status, isChild });
@@ -656,22 +657,6 @@ export default function DetachmentOverview({ user }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg border border-gray-700 bg-gray-800 p-0.5">
-            <button
-              type="button"
-              onClick={() => setDirectoryView("detachments")}
-              className={`rounded-md px-3 py-1.5 text-sm ${directoryView === "detachments" ? "bg-blue-600 text-white" : "text-gray-300 hover:bg-gray-700"}`}
-            >
-              Detachments
-            </button>
-            <button
-              type="button"
-              onClick={() => setDirectoryView("companies")}
-              className={`rounded-md px-3 py-1.5 text-sm ${directoryView === "companies" ? "bg-blue-600 text-white" : "text-gray-300 hover:bg-gray-700"}`}
-            >
-              Coys / Companies
-            </button>
-          </div>
           {isSuperuser && (
             <select
               value={selectedBattalion}
