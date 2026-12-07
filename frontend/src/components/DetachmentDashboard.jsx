@@ -6,6 +6,7 @@ import TransferSummaryCards from "./TransferSummaryCards";
 import useAutoDismiss from "../hooks/useAutoDismiss";
 import { openProtectedFile } from "../utils/protectedFiles";
 import { RTA_CASE_TYPE, caseAccusedUnitLabel, caseDisplayDescription } from "../utils/caseTypes";
+import { dashboardOrganizationLabel } from "../utils/dashboardOrganizationLabel";
 
 const DETACHMENT_ROLES = ["detachment", "det_cmdr", "pltn_cmdr", "det_2ic"];
 
@@ -549,6 +550,8 @@ export default function DetachmentDashboard({ user }) {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const displayName = [user?.rank, user?.name?.split(" ")[0] || user?.service_number || "Officer"].filter(Boolean).join(" ");
+  const companyOrganizationLabel = dashboardOrganizationLabel(user);
+  const detachmentOrganizationLabel = dashboardOrganizationLabel(user, true);
 
   const handleProtectedDocumentOpen = async (url, label = "document") => {
     setDocumentError("");
@@ -565,8 +568,10 @@ export default function DetachmentDashboard({ user }) {
             {greeting}, {displayName}
           </h2>
           <p className="text-sm text-gray-400 mt-0.5">
-            {user?.detachment_name
-              ? `${user.detachment_name} — Detachment Dashboard`
+            {isCompanyCommand && companyOrganizationLabel
+              ? `${companyOrganizationLabel} — Company Dashboard`
+              : user?.detachment_name
+              ? `${detachmentOrganizationLabel} — Detachment Dashboard`
               : "Detachment Dashboard"}
           </p>
         </div>

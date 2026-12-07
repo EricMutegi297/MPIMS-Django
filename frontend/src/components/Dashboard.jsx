@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { Routes, Route, NavLink, useNavigate, useLocation } from "react-router-dom";
 import { authService, notificationService, offenceService } from "../services/api";
+import { dashboardOrganizationLabel } from "../utils/dashboardOrganizationLabel";
 
 const Overview = lazy(() => import("./Overview"));
 const TodoList = lazy(() => import("./TodoList"));
@@ -662,6 +663,8 @@ export default function Dashboard() {
   const isUnitLevelRole = UNIT_LEVEL_ROLES.includes(user?.role) || (["co", "adj", "2ic"].includes(user?.role) && !!user?.unit);
   const hasDetachment = !!user?.detachment;
   const isCompanyCommand = ["co", "company_cmd", "oc"].includes(user?.role) && !!user?.company_id;
+  const companyOrganizationLabel = dashboardOrganizationLabel(user);
+  const detachmentOrganizationLabel = dashboardOrganizationLabel(user, true);
   const isScopedIcCases = isIcCases && Boolean(user?.detachment || user?.company_id);
   const isSpecialBattalionAdmin = user?.role === "admin" && String(user?.battalion_type || "").toLowerCase() === "special";
 
@@ -671,19 +674,21 @@ export default function Dashboard() {
     ? "Superuser"
     : ROLE_LABELS[user?.role] || user?.role;
   const battalionLabel = isIcCases && user?.detachment_name
-    ? `${user.detachment_name} IC Cases Dashboard`
+    ? `${detachmentOrganizationLabel} IC Cases Dashboard`
     : isIcCases && user?.company_id
-    ? `${user.company_name || "Company"} IC Cases Dashboard`
+    ? `${companyOrganizationLabel || "Company"} IC Cases Dashboard`
     : isIcCases && user?.battalion_name
     ? `${user.battalion_name} IC Cases Dashboard`
     : isInvestigator
     ? user?.detachment_name
-      ? `${user.detachment_name} Investigator Dashboard`
+      ? `${detachmentOrganizationLabel} Investigator Dashboard`
       : user?.battalion_name
       ? `${user.battalion_name} Investigator Dashboard`
       : "Investigator Dashboard"
+    : isCompanyCommand && companyOrganizationLabel
+    ? `${companyOrganizationLabel} Dashboard`
     : isDetachmentLevelRole && hasDetachment && user?.detachment_name
-    ? `${user.detachment_name} Detachment Dashboard`
+    ? `${detachmentOrganizationLabel} Dashboard`
     : isUnitLevelRole && user?.unit_name
     ? `${user.unit_name} Unit Dashboard`
     : isCorpsCommander

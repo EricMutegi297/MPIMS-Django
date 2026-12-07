@@ -16,6 +16,7 @@ class UserSerializer(serializers.ModelSerializer):
     detachment_name = serializers.SerializerMethodField()
     company_id = serializers.SerializerMethodField()
     company_name = serializers.SerializerMethodField()
+    company_code = serializers.SerializerMethodField()
     is_superuser = serializers.SerializerMethodField()
     mfa_exempt = serializers.SerializerMethodField()
     email_otp_enabled = serializers.SerializerMethodField()
@@ -30,7 +31,7 @@ class UserSerializer(serializers.ModelSerializer):
             "unit", "battalion", "formation", "detachment",
             "company",
             "unit_name", "battalion_name", "battalion_type", "detachment_name",
-            "company_id", "company_name",
+            "company_id", "company_name", "company_code",
             "is_active", "is_superuser", "must_change_password",
             "mfa_exempt", "email_otp_enabled", "email_otp_required",
             "totp_configured", "totp_required",
@@ -57,6 +58,11 @@ class UserSerializer(serializers.ModelSerializer):
         if obj.company_id:
             return obj.company.name
         return obj.detachment.company.name if obj.detachment_id else None
+
+    def get_company_code(self, obj):
+        if obj.company_id:
+            return obj.company.company
+        return obj.detachment.company.company if obj.detachment_id else None
 
     def get_is_superuser(self, obj):
         return bool(obj.is_superuser)

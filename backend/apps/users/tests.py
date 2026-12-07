@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pyotp
 from django.core import mail
 from django.contrib.auth.tokens import default_token_generator
-from django.test import override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -16,7 +16,30 @@ from apps.formations.models import Battalion, Company, Detachment, Unit
 from apps.notifications.models import Notification
 
 from .models import EmailOTPLoginChallenge, LoginThrottle, TOTPDevice, User
+from .serializers import UserSerializer
 from .views import issue_auth_tokens
+
+
+class UserSerializerOrganizationTests(TestCase):
+    def test_company_code_is_exposed_for_company_and_detachment_scopes(self):
+        battalion = Battalion.objects.create(name="2 MP BN")
+        company = Company.objects.create(battalion=battalion, company="B", name="Bravo Company")
+        detachment = Detachment.objects.create(company=company, name="Main Det")
+        company_user = User.objects.create_user(
+            service_number="000020",
+            name="Company User",
+            company=company,
+            battalion=battalion,
+        )
+        detachment_user = User.objects.create_user(
+            service_number="000021",
+            name="Detachment User",
+            detachment=detachment,
+            battalion=battalion,
+        )
+
+        self.assertEqual(UserSerializer(company_user).data["company_code"], "B")
+        self.assertEqual(UserSerializer(detachment_user).data["company_code"], "B")
 
 
 @override_settings(
