@@ -2002,6 +2002,14 @@ function getBriefForwardOptions(user, caseObj) {
   return [];
 }
 
+function caseHasServedDocument(caseObj) {
+  return Boolean(caseObj?.served_abstract || caseObj?.served_investigation_report);
+}
+
+function servedDocumentLabel(caseObj) {
+  return caseObj?.served_investigation_report ? "investigation report" : "abstract of evidence";
+}
+
 export default function Cases({ user, criminalTypeFilter, clearanceOnly = false }) {
   const detailPanelRef = useRef(null);
   const caseQueryRequestRef = useRef("");
@@ -2107,8 +2115,8 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
   // Status update
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusErr, setStatusErr]     = useState("");
-  const [serveAbstractFile, setServeAbstractFile] = useState(null);
-  const [serveFormOpen, setServeFormOpen] = useState(false);
+  const [serveDocumentFile, setServeDocumentFile] = useState(null);
+  const [serveDocumentType, setServeDocumentType] = useState("");
   const [servePromptCase, setServePromptCase] = useState(null);
   const [acknowledgementPromptCase, setAcknowledgementPromptCase] = useState(null);
   const [rowActionSavingId, setRowActionSavingId] = useState(null);
@@ -2116,7 +2124,6 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
   const [unitWorkflowSaving, setUnitWorkflowSaving] = useState(false);
   const [unitWorkflowErr, setUnitWorkflowErr] = useState("");
   const [acknowledgementFile, setAcknowledgementFile] = useState(null);
-  const [clearanceFile, setClearanceFile] = useState(null);
   const [closureReviewComment, setClosureReviewComment] = useState("");
   const [closurePromptCase, setClosurePromptCase] = useState(null);
   const [closureChargesheetFile, setClosureChargesheetFile] = useState(null);
@@ -2401,7 +2408,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     const caseFromQuery = cases.find((caseObj) => String(caseObj.id) === String(caseQueryId));
     if (caseFromQuery) {
       setToastMessage("");
-      if (caseAction === "acknowledge" && caseFromQuery.served_abstract && !caseFromQuery.abstract_acknowledged_at) {
+      if (caseAction === "acknowledge" && caseHasServedDocument(caseFromQuery) && !caseFromQuery.abstract_acknowledged_at) {
         setAcknowledgementFile(null);
         setUnitWorkflowErr("");
         setAcknowledgementPromptCase(caseFromQuery);
@@ -2549,8 +2556,27 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
   }
 
   function canServeCase(caseObj) {
-    if (!caseObj || caseObj.status === "served" || caseObj.status === "closed" || caseObj.served_abstract) return false;
-    if (isHqsAdmin || isSuperuser || isSpecialBattalionAdmin) return true;
+    if (
+      !caseObj
+      || caseObj.status === "served"
+      || caseObj.status === "closed"
+      || caseObj.served_abstract
+      || caseObj.served_investigation_report
+    ) return false;
+    if (isHqsAdmin || isSuperuser) return true;
+    const caseBattalionId = entityId(caseObj.tasked_battalion_id || caseObj.tasked_battalion);
+    if (user?.role === "admin") {
+      return Boolean(userBattalionId && caseBattalionId && String(userBattalionId) === String(caseBattalionId));
+    }
+    if (isIcCasesUser) {
+      if (!userBattalionId || !caseBattalionId || String(userBattalionId) !== String(caseBattalionId)) return false;
+      const taskedDetachmentId = entityId(caseObj.tasked_detachment_id || caseObj.tasked_detachment);
+      if (userDetachmentId) return Boolean(taskedDetachmentId && String(userDetachmentId) === String(taskedDetachmentId));
+      const userCompanyId = entityId(user?.company_id || user?.company);
+      const taskedCompanyId = entityId(caseObj.tasked_company_id || caseObj.tasked_company);
+      if (userCompanyId && taskedCompanyId) return String(userCompanyId) === String(taskedCompanyId);
+      return true;
+    }
     if (user?.role === "detachment") {
       return Boolean(userDetachmentId && caseObj.tasked_detachment && String(userDetachmentId) === String(caseObj.tasked_detachment));
     }
@@ -2558,31 +2584,41 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
       && Boolean(userDetachmentId && caseObj.tasked_detachment && String(userDetachmentId) === String(caseObj.tasked_detachment));
   }
 
-  async function serveCaseWithAbstract(caseObj = selected) {
-    if (!caseObj?.id || !serveAbstractFile) {
-      setStatusErr("Attach the abstract PDF before serving this case.");
+  async function serveCaseWithSelectedDocument(caseObj = servePromptCase || selected) {
+    if (!caseObj?.id || !serveDocumentType || !serveDocumentFile) {
+      setStatusErr("Choose a document type and attach its PDF before serving this case.");
       return;
     }
+    const documentField = serveDocumentType === "investigation_report"
+      ? "served_investigation_report"
+      : "served_abstract";
     setStatusSaving(true);
     setStatusErr("");
     try {
       const formData = new FormData();
-      formData.append("status", "under_investigation");
-      formData.append("served_abstract", serveAbstractFile);
+      formData.append(documentField, serveDocumentFile);
       const res = await caseService.update(caseObj.id, formData);
       if (selected?.id === caseObj.id) {
         refreshSelected(res.data);
       } else {
         setCases((prev) => prev.map((row) => (row.id === res.data.id ? res.data : row)));
       }
-      setServeAbstractFile(null);
-      setServeFormOpen(false);
+      setServeDocumentFile(null);
+      setServeDocumentType("");
       setServePromptCase(null);
       loadCases();
-      showToast("Abstract uploaded. Case is awaiting unit acknowledgement.", "success");
+      const documentLabel = serveDocumentType === "investigation_report"
+        ? "Investigation report"
+        : "Abstract of Evidence";
+      showToast(`${documentLabel} uploaded. Case is awaiting unit acknowledgement.`, "success");
     } catch (err) {
       const data = err?.response?.data;
-      setStatusErr(data?.detail || data?.served_abstract?.[0] || data?.status?.[0] || "Failed to serve case.");
+      setStatusErr(
+        data?.detail
+        || data?.[documentField]?.[0]
+        || data?.status?.[0]
+        || "Failed to serve case.",
+      );
     } finally {
       setStatusSaving(false);
     }
@@ -2947,8 +2983,8 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
 
   function selectCase(c) {
     setSelected(c);
-    setServeFormOpen(false);
-    setServeAbstractFile(null);
+    setServeDocumentFile(null);
+    setServeDocumentType("");
     setShowTask(false);
     setTaskModalMode(false);
     setShowCompanyTask(false);
@@ -3040,8 +3076,13 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
 
   function openServeFromRow(caseObj, event) {
     event.stopPropagation();
+    openServePrompt(caseObj);
+  }
+
+  function openServePrompt(caseObj) {
     if (!canServeCase(caseObj)) return;
-    setServeAbstractFile(null);
+    setServeDocumentFile(null);
+    setServeDocumentType("");
     setStatusErr("");
     setServePromptCase(caseObj);
   }
@@ -4257,9 +4298,9 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
       setCases((prev) => prev.map((row) => (row.id === res.data.id ? res.data : row)));
       setAcknowledgementFile(null);
       setAcknowledgementPromptCase(null);
-      showToast("Abstract receipt acknowledged.", "success");
+      showToast("Served document receipt acknowledged.", "success");
     } catch (err) {
-      setUnitWorkflowErr(err?.response?.data?.detail || "Failed to acknowledge receipt of the abstract.");
+      setUnitWorkflowErr(err?.response?.data?.detail || "Failed to acknowledge receipt of the served document.");
     } finally {
       setUnitWorkflowSaving(false);
     }
@@ -4267,7 +4308,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
 
   function openAcknowledgementFromRow(caseObj, event) {
     event.stopPropagation();
-    if (!caseObj?.served_abstract) return;
+    if (!caseHasServedDocument(caseObj)) return;
     setAcknowledgementFile(null);
     setUnitWorkflowErr("");
     setAcknowledgementPromptCase(caseObj);
@@ -4302,25 +4343,6 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     setClosurePromptCase(caseObj);
     setClosureChargesheetFile(null);
     setUnitWorkflowErr("");
-  }
-
-  async function uploadClearanceCertificate() {
-    if (!selected?.id || !clearanceFile) return;
-    setUnitWorkflowSaving(true);
-    setUnitWorkflowErr("");
-    try {
-      const formData = new FormData();
-      formData.append("clearance_certificate", clearanceFile);
-      const res = await caseService.uploadClearanceCertificate(selected.id, formData);
-      refreshSelected(res.data);
-      setCases((prev) => prev.map((row) => (row.id === res.data.id ? res.data : row)));
-      setClearanceFile(null);
-      showToast("Clearance certificate attached.", "success");
-    } catch (err) {
-      setUnitWorkflowErr(err?.response?.data?.detail || "Failed to attach the clearance certificate.");
-    } finally {
-      setUnitWorkflowSaving(false);
-    }
   }
 
   async function reviewUnitClosure(decision) {
@@ -4706,7 +4728,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
     <div className="p-4 md:p-6 min-h-screen bg-gray-900 space-y-4">
       {toastMessage && (
         <div className="fixed top-4 right-4 z-50">
-          <div className={`text-white px-4 py-3 rounded-lg shadow-lg border flex items-start gap-3 min-w-[260px] ${toastVariant === "success" ? "bg-green-600 border-green-500/70" : "bg-red-600 border-red-500/70"}`}>
+          <div className={`text-white px-4 py-3 rounded-lg shadow-lg border flex items-start gap-3 min-w-[260px] ${toastVariant === "success" ? "bg-green-600 border-green-500/70" : toastVariant === "info" ? "bg-amber-600 border-amber-500/70" : "bg-red-600 border-red-500/70"}`}>
             <div className="flex-1 text-sm font-medium">{toastMessage}</div>
             <button
               type="button"
@@ -5300,7 +5322,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                           >
                             Serve Case
                           </button>
-                        ) : c.served_abstract ? (
+                        ) : caseHasServedDocument(c) ? (
                           <button
                             type="button"
                             onClick={(event) => openAcknowledgementFromRow(c, event)}
@@ -5442,7 +5464,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                           )
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
-                            {!c.abstract_acknowledged_at && c.served_abstract && String(c.criminal_offence_type || "").toLowerCase() !== "dci_civ_police" && (
+                            {!c.abstract_acknowledged_at && caseHasServedDocument(c) && String(c.criminal_offence_type || "").toLowerCase() !== "dci_civ_police" && (
                               <button type="button" onClick={(e) => openAcknowledgementFromRow(c, e)} disabled={rowActionSavingId === c.id || unitWorkflowSaving} className="px-2.5 py-1 rounded text-xs font-medium bg-sky-700/80 hover:bg-sky-600 disabled:opacity-50 text-white transition-colors">Attach Acknowledgement</button>
                             )}
                             {c.abstract_acknowledged_at && !["dci_civ_police", "court_martial"].includes(String(c.criminal_offence_type || "").toLowerCase()) && !["pending", "approved"].includes(c.unit_closure_status) && (
@@ -5547,12 +5569,17 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                     View abstract of evidence
                   </ProtectedDocumentButton>
                 )}
-                {isAccusedUnitUser && ["under_investigation", "served"].includes(selected.status) && selected.served_abstract && !selected.abstract_acknowledged_at && (
+                {selected.served_investigation_report && (
+                  <ProtectedDocumentButton url={selected.served_investigation_report} label="investigation report" className="text-xs text-blue-300 hover:underline">
+                    View investigation report
+                  </ProtectedDocumentButton>
+                )}
+                {isAccusedUnitUser && ["under_investigation", "served"].includes(selected.status) && caseHasServedDocument(selected) && !selected.abstract_acknowledged_at && (
                   <div className="space-y-2">
-                    <p className="text-xs text-gray-300">The abstract has been served. Attach the signed acknowledgement sheet to confirm receipt and complete service.</p>
+                    <p className="text-xs text-gray-300">The {servedDocumentLabel(selected)} has been served. Attach the signed acknowledgement sheet to confirm receipt and complete service.</p>
                     <input type="file" accept="application/pdf,.pdf" onChange={(event) => setAcknowledgementFile(event.target.files[0] || null)} className="w-full text-xs text-gray-400" />
                     <button type="button" onClick={acknowledgeServedCase} disabled={unitWorkflowSaving} className="px-3 py-2 rounded bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-medium">
-                      {unitWorkflowSaving ? "Saving..." : "Acknowledge Abstract Received"}
+                      {unitWorkflowSaving ? "Saving..." : "Acknowledge Served Document"}
                     </button>
                   </div>
                 )}
@@ -5573,13 +5600,9 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                 )}
                 {supportsUnitClosureWorkflow && isAccusedUnitUser && selected.status !== "closed" && (
                   <div className="space-y-2 border-t border-sky-500/20 pt-3">
-                    <p className="text-xs text-gray-300">Clearance certificate</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input type="file" accept="application/pdf,.pdf" onChange={(event) => setClearanceFile(event.target.files[0] || null)} className="min-w-0 flex-1 text-xs text-gray-400" />
-                      <button type="button" onClick={uploadClearanceCertificate} disabled={unitWorkflowSaving || !clearanceFile} className="px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium">
-                        Attach Clearance Certificate
-                      </button>
-                    </div>
+                    <button type="button" onClick={() => showToast("Clearance Certificate under Development, coming soon.", "info")} className="px-3 py-2 rounded bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium">
+                      Attach Clearance Certificate
+                    </button>
                     {selected.clearance_certificate && <ProtectedDocumentButton url={selected.clearance_certificate} label="clearance certificate" className="text-xs text-blue-300 hover:underline">View current certificate</ProtectedDocumentButton>}
                   </div>
                 )}
@@ -6634,9 +6657,9 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                 <SectionLabel>Update Status</SectionLabel>
                 <ErrMsg msg={statusErr} />
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {["under_investigation", "pending"].includes(selected.status) && !selectedIsDci && canServeCase(selected) && !serveFormOpen && (
+                  {["under_investigation", "pending"].includes(selected.status) && !selectedIsDci && canServeCase(selected) && (
                     <button
-                      onClick={() => { setServeFormOpen(true); setStatusErr(""); }}
+                      onClick={() => openServePrompt(selected)}
                       disabled={statusSaving}
                       className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded text-xs font-medium"
                     >
@@ -6710,24 +6733,6 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                     </button>
                   )}
                 </div>
-                {serveFormOpen && ["under_investigation", "pending"].includes(selected.status) && canServeCase(selected) && (
-                  <div className="mt-3 rounded-lg border border-purple-500/30 bg-purple-950/20 p-4 space-y-3">
-                    <p className="text-xs text-gray-300">Attach the abstract PDF to serve this case. Serving cannot be completed without it.</p>
-                    <input
-                      type="file"
-                      accept="application/pdf,.pdf"
-                      onChange={(event) => { setServeAbstractFile(event.target.files[0] || null); setStatusErr(""); }}
-                      disabled={statusSaving}
-                      className="w-full text-xs text-gray-400"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={serveCaseWithAbstract} disabled={statusSaving || !serveAbstractFile} className="px-3 py-2 rounded bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-medium">
-                        {statusSaving ? "Serving..." : "Serve with Abstract"}
-                      </button>
-                      <button type="button" onClick={() => { setServeFormOpen(false); setServeAbstractFile(null); }} disabled={statusSaving} className="px-3 py-2 rounded bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-xs font-medium">Cancel</button>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 
@@ -6744,7 +6749,8 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
           onClick={(event) => {
             if (event.target === event.currentTarget && !statusSaving) {
               setServePromptCase(null);
-              setServeAbstractFile(null);
+              setServeDocumentFile(null);
+              setServeDocumentType("");
               setStatusErr("");
             }
           }}
@@ -6752,14 +6758,15 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
           <div className="w-full max-w-md rounded-xl bg-gray-800 p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-gray-700 pb-3">
               <div>
-                <h3 className="text-base font-semibold text-white">Attach Abstract of Evidence</h3>
+                <h3 className="text-base font-semibold text-white">Serve Case</h3>
                 <p className="mt-1 font-mono text-xs text-gray-400">{servePromptCase.case_number}</p>
               </div>
               <button
                 type="button"
                 onClick={() => {
                   setServePromptCase(null);
-                  setServeAbstractFile(null);
+                  setServeDocumentFile(null);
+                  setServeDocumentType("");
                   setStatusErr("");
                 }}
                 disabled={statusSaving}
@@ -6770,18 +6777,49 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
             </div>
             <div className="space-y-3 py-4">
               <p className="text-sm text-gray-300">
-                Attach the abstract PDF to serve this case. The case will not be served without the document.
+                Select the document you are serving, then upload its PDF. The case cannot be served without the selected document.
               </p>
-              <input
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={(event) => {
-                  setServeAbstractFile(event.target.files[0] || null);
-                  setStatusErr("");
-                }}
-                disabled={statusSaving}
-                className="w-full text-xs text-gray-400"
-              />
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-600 p-3 text-sm text-gray-200 hover:border-purple-400">
+                <input
+                  type="radio"
+                  name="served-document-type"
+                  value="abstract"
+                  checked={serveDocumentType === "abstract"}
+                  onChange={() => { setServeDocumentType("abstract"); setServeDocumentFile(null); setStatusErr(""); }}
+                  disabled={statusSaving}
+                  className="mt-1 accent-purple-500"
+                />
+                <span><span className="block font-medium">Abstract of Evidence</span><span className="mt-1 block text-xs text-gray-400">Upload the signed abstract of evidence PDF.</span></span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-600 p-3 text-sm text-gray-200 hover:border-purple-400">
+                <input
+                  type="radio"
+                  name="served-document-type"
+                  value="investigation_report"
+                  checked={serveDocumentType === "investigation_report"}
+                  onChange={() => { setServeDocumentType("investigation_report"); setServeDocumentFile(null); setStatusErr(""); }}
+                  disabled={statusSaving}
+                  className="mt-1 accent-purple-500"
+                />
+                <span><span className="block font-medium">Investigation Report</span><span className="mt-1 block text-xs text-gray-400">Upload the investigation report PDF.</span></span>
+              </label>
+              {serveDocumentType && (
+                <div className="space-y-2 rounded-lg border border-purple-500/30 bg-purple-950/20 p-3">
+                  <label className="block text-xs font-medium text-gray-200">
+                    {serveDocumentType === "investigation_report" ? "Investigation Report PDF" : "Abstract of Evidence PDF"}
+                  </label>
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={(event) => {
+                      setServeDocumentFile(event.target.files[0] || null);
+                      setStatusErr("");
+                    }}
+                    disabled={statusSaving}
+                    className="w-full text-xs text-gray-400"
+                  />
+                </div>
+              )}
               <ErrMsg msg={statusErr} />
             </div>
             <div className="flex justify-end gap-2 border-t border-gray-700 pt-3">
@@ -6789,7 +6827,8 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
                 type="button"
                 onClick={() => {
                   setServePromptCase(null);
-                  setServeAbstractFile(null);
+                  setServeDocumentFile(null);
+                  setServeDocumentType("");
                   setStatusErr("");
                 }}
                 disabled={statusSaving}
@@ -6799,8 +6838,8 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
               </button>
               <button
                 type="button"
-                onClick={() => serveCaseWithAbstract(servePromptCase)}
-                disabled={statusSaving || !serveAbstractFile}
+                onClick={() => serveCaseWithSelectedDocument(servePromptCase)}
+                disabled={statusSaving || !serveDocumentType || !serveDocumentFile}
                 className="rounded bg-purple-600 px-3 py-2 text-xs font-medium text-white hover:bg-purple-700 disabled:opacity-50"
               >
                 {statusSaving ? "Serving..." : "Serve Case"}
@@ -6832,7 +6871,7 @@ export default function Cases({ user, criminalTypeFilter, clearanceOnly = false 
               <button type="button" onClick={() => { setAcknowledgementPromptCase(null); setAcknowledgementFile(null); setUnitWorkflowErr(""); }} disabled={unitWorkflowSaving} className="text-gray-500 hover:text-white disabled:opacity-40">✕</button>
             </div>
             <div className="space-y-3 py-4">
-              <p className="text-sm text-gray-300">Upload the signed acknowledgement sheet to confirm receipt of the abstract. The case will then move to Served.</p>
+              <p className="text-sm text-gray-300">Upload the signed acknowledgement sheet to confirm receipt of the {servedDocumentLabel(acknowledgementPromptCase)}.</p>
               <input type="file" accept="application/pdf,.pdf" onChange={(event) => { setAcknowledgementFile(event.target.files[0] || null); setUnitWorkflowErr(""); }} disabled={unitWorkflowSaving} className="w-full text-xs text-gray-400" />
               <ErrMsg msg={unitWorkflowErr} />
             </div>

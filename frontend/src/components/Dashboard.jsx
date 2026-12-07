@@ -442,6 +442,7 @@ function getNavItems(user) {
 export default function Dashboard() {
   const navigate = useNavigate();
   const location = useLocation();
+  const initialPathRef = React.useRef(`${location.pathname}${location.search}${location.hash}`);
   const [initialUser] = useState(() => readCachedUser());
   const [user, setUser] = useState(initialUser);
   const [loading, setLoading] = useState(!initialUser);
@@ -505,7 +506,10 @@ export default function Dashboard() {
       })
       .catch(() => {
         clearCachedUser();
-        navigate("/login");
+        navigate("/login", {
+          replace: true,
+          state: { from: initialPathRef.current },
+        });
       })
       .finally(() => setLoading(false));
   }, [navigate]);

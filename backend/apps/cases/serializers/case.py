@@ -60,6 +60,7 @@ class CaseSerializer(
     part_one_orders = CaseDocumentFileField(required=False, allow_null=True)
     rfi_document = CaseDocumentFileField(required=False, allow_null=True)
     served_abstract = CaseDocumentFileField(required=False, allow_null=True)
+    served_investigation_report = CaseDocumentFileField(required=False, allow_null=True)
     tasking_letter = CaseDocumentFileField(required=False, allow_null=True)
     traffic_accident_report = CaseDocumentFileField(required=False, allow_null=True)
     rta_damage_authority = CaseDocumentFileField(required=False, allow_null=True)

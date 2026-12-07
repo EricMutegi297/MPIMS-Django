@@ -131,6 +131,22 @@ class AsyncEmailTests(SimpleTestCase):
         self.assertNotIn("Body", repr(queued_kwargs))
         self.assertNotIn("one@example.test", repr(queued_kwargs))
 
+    @override_settings(FIELD_ENCRYPTION_KEY="test-email-encryption-key")
+    def test_html_message_is_encrypted_before_queueing(self):
+        with patch("apps.common.mail.deliver_email.apply_async") as apply_async:
+            with patch("apps.common.mail.transaction.on_commit", side_effect=lambda callback: callback()):
+                enqueue_email(
+                    subject="Assignment",
+                    message="Plain text",
+                    from_email="sender@example.test",
+                    recipient_list=["recipient@example.test"],
+                    html_message="<p>HTML content</p>",
+                )
+
+        queued_kwargs = apply_async.call_args.kwargs["kwargs"]
+        self.assertEqual(decrypt_value(queued_kwargs["html_message"]), "<p>HTML content</p>")
+        self.assertNotIn("<p>HTML content</p>", repr(queued_kwargs))
+
     def test_empty_recipient_list_is_not_queued(self):
         with patch("apps.common.mail.deliver_email.apply_async") as apply_async:
             self.assertFalse(
@@ -173,4 +189,25 @@ class AsyncEmailTests(SimpleTestCase):
             from_email="sender@example.test",
             recipient_list=["recipient@example.test"],
             fail_silently=False,
+        )
+
+    @override_settings(FIELD_ENCRYPTION_KEY="test-email-encryption-key")
+    @patch("apps.common.tasks.send_mail", return_value=1)
+    def test_delivery_task_sends_encrypted_html_as_multipart_email(self, send_mail):
+        result = deliver_email.run(
+            encrypt_value("Assignment"),
+            encrypt_value("Plain text"),
+            encrypt_value("sender@example.test"),
+            [encrypt_value("recipient@example.test")],
+            html_message=encrypt_value("<p>HTML content</p>"),
+        )
+
+        self.assertEqual(result, 1)
+        send_mail.assert_called_once_with(
+            subject="Assignment",
+            message="Plain text",
+            from_email="sender@example.test",
+            recipient_list=["recipient@example.test"],
+            fail_silently=False,
+            html_message="<p>HTML content</p>",
         )

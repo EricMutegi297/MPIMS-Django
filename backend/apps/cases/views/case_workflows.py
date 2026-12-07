@@ -26,7 +26,14 @@ class CaseWorkflowsMixin:
         previous_close_requested = instance.close_requested
         previous_traffic_accident_report = instance.traffic_accident_report.name if instance.traffic_accident_report else ""
         previous_rta_damage_authority = instance.rta_damage_authority.name if instance.rta_damage_authority else ""
-        previous_served_abstract = instance.served_abstract.name if instance.served_abstract else ""
+        previous_served_document_names = {
+            "served_abstract": instance.served_abstract.name if instance.served_abstract else "",
+            "served_investigation_report": (
+                instance.served_investigation_report.name
+                if instance.served_investigation_report
+                else ""
+            ),
+        }
         case = serializer.save()
         current_traffic_accident_report = case.traffic_accident_report.name if case.traffic_accident_report else ""
         current_rta_damage_authority = case.rta_damage_authority.name if case.rta_damage_authority else ""
@@ -101,14 +108,33 @@ class CaseWorkflowsMixin:
                 f"Close requested for Case {case.case_number}",
             )
 
-        current_served_abstract = case.served_abstract.name if case.served_abstract else ""
-        if current_served_abstract and current_served_abstract != previous_served_abstract:
+        current_served_documents = {
+            "served_abstract": case.served_abstract.name if case.served_abstract else "",
+            "served_investigation_report": (
+                case.served_investigation_report.name
+                if case.served_investigation_report
+                else ""
+            ),
+        }
+        served_document_added = next(
+            (
+                field for field, current_name in current_served_documents.items()
+                if current_name and current_name != previous_served_document_names[field]
+            ),
+            None,
+        )
+        if served_document_added:
+            served_document_label = (
+                "investigation report"
+                if served_document_added == "served_investigation_report"
+                else "abstract of evidence"
+            )
             self._notify_accused_unit_users(
                 case,
                 self.request.user,
-                f"Case #{case.case_number} has been served with the abstract attached. Please upload the acknowledgement sheet to confirm receipt.",
+                f"Case #{case.case_number} has been served with the {served_document_label} attached. Please upload the acknowledgement sheet to confirm receipt.",
             )
-            self._log_action(case, self.request.user, CaseActivityLog.Action.CASE_UPDATED, f"Case {case.case_number} served awaiting unit acknowledgement")
+            self._log_action(case, self.request.user, CaseActivityLog.Action.CASE_UPDATED, f"Case {case.case_number} served with {served_document_label}, awaiting unit acknowledgement")
 
         if previous_status != case.status:
             if case.status == Case.Status.SERVED:
@@ -138,20 +164,24 @@ class CaseWorkflowsMixin:
         return super().destroy(request, *args, **kwargs)
 
     def _send_assignment_notification(self, case, actor):
+        source_label = self._actor_source_label(actor)
+        actor_label = self._actor_label(actor)
         if case.assigned_to_id:
             assignee_label = self._actor_label(case.assigned_to)
             detail = f"Assigned IO {assignee_label}"
             message = (
-                f"{self._actor_label(actor)} assigned Case #{case.case_number} "
+                f"{source_label} ({actor_label}) assigned Case #{case.case_number} "
                 f"'{case.title}' to IO {assignee_label}."
             )
+            assignment_label = f"Investigator — {assignee_label}"
         elif case.assigned_team_id:
             team_name = case.assigned_team.name if case.assigned_team else "investigation team"
             detail = f"Assigned investigation team {team_name}"
             message = (
-                f"{self._actor_label(actor)} assigned Case #{case.case_number} "
+                f"{source_label} ({actor_label}) assigned Case #{case.case_number} "
                 f"'{case.title}' to investigation team {team_name}."
             )
+            assignment_label = f"Investigation team — {team_name}"
         else:
             self._log_action(
                 case,
@@ -166,7 +196,34 @@ class CaseWorkflowsMixin:
             message = f"{message} Investigation deadline: {case.investigation_deadline}."
 
         self._log_action(case, actor, CaseActivityLog.Action.TEAM_ASSIGNED, detail)
-        self._notify_team(case, actor=actor, message=message)
+        email_message = "\n".join(
+            [
+                "MPIMS — INVESTIGATION ASSIGNMENT",
+                "",
+                f"Dear {self._actor_label(case.assigned_to) if case.assigned_to_id else assignment_label},",
+                "",
+                "A case has been assigned for investigation. Please review the case record and supporting documents in MPIMS.",
+                "",
+                f"Case reference: {case.case_number}",
+                f"Case title: {case.title or 'Not provided'}",
+                f"Assigned to: {assignment_label}",
+                f"Assigned by: {source_label} ({actor_label})",
+                f"Investigation deadline: {case.investigation_deadline or 'Not specified'}",
+                "",
+                f"View assigned case: {self._case_assignment_url(case)}",
+                "",
+                "Please sign in to MPIMS to acknowledge and progress this assignment.",
+                "This is an automated notification. Please do not reply to this email.",
+            ]
+        )
+        self._notify_team(
+            case,
+            actor=actor,
+            message=message,
+            email_subject=f"[MPIMS] Investigation assignment — Case {case.case_number}",
+            email_message=email_message,
+            html_message=self._case_assignment_email_html(case, actor, assignment_label),
+        )
 
     def _create_duplicate_cases_for_accused(self, original_case, accused_entries):
         def suffix_for_index(index):

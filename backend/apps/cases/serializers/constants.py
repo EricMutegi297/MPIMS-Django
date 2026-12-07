@@ -8,5 +8,6 @@ CASE_FILE_FIELDS = {
     "traffic_accident_report",
     "rta_damage_authority",
     "served_abstract",
+    "served_investigation_report",
     "clearance_certificate",
 }

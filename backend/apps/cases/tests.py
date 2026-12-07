@@ -2096,6 +2096,129 @@ class CaseApiTests(TestCase):
         self.assertEqual(response.data["assigned_to"], self.investigator.id)
         self.assertIsNone(response.data["assigned_team"])
 
+    @override_settings(CASE_UPLOAD_CLAMAV_ENABLED=False)
+    def test_ic_cases_2ic_can_serve_in_scope_case_with_investigation_report(self):
+        ic_cases_2ic = User.objects.create_user(
+            service_number="200010",
+            password="testpass",
+            name="Cases 2IC",
+            role=User.Role.IC_CASES_2IC,
+            battalion=self.special_battalion,
+        )
+        case = Case.objects.create(
+            title="Investigation Report Service",
+            offence="Theft",
+            status=Case.Status.UNDER_INVESTIGATION,
+            tasked_battalion=self.special_battalion,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=ic_cases_2ic)
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.id]),
+            {
+                "served_investigation_report": SimpleUploadedFile(
+                    "investigation-report.pdf",
+                    b"%PDF-1.4\nReport",
+                    content_type="application/pdf",
+                )
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        case.refresh_from_db()
+        self.assertEqual(case.status, Case.Status.SERVED)
+        self.assertTrue(case.served_investigation_report)
+        self.assertFalse(case.served_abstract)
+
+    @override_settings(CASE_UPLOAD_CLAMAV_ENABLED=False)
+    def test_normal_battalion_admin_can_serve_case_in_own_battalion(self):
+        normal_battalion = Battalion.objects.create(
+            name="Normal Service Battalion",
+            battalion_type=Battalion.BattalionType.NORMAL,
+            formation=self.formation,
+        )
+        battalion_admin = User.objects.create_user(
+            service_number="200011",
+            password="testpass",
+            name="Normal Battalion Admin",
+            role=User.Role.ADMIN,
+            battalion=normal_battalion,
+        )
+        case = Case.objects.create(
+            title="Battalion Admin Service",
+            offence="Theft",
+            status=Case.Status.UNDER_INVESTIGATION,
+            tasked_battalion=normal_battalion,
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=battalion_admin)
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.id]),
+            {
+                "served_abstract": SimpleUploadedFile(
+                    "abstract.pdf",
+                    b"%PDF-1.4\nAbstract",
+                    content_type="application/pdf",
+                )
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        case.refresh_from_db()
+        self.assertEqual(case.status, Case.Status.SERVED)
+        self.assertTrue(case.served_abstract)
+
+    @override_settings(FRONTEND_URL="https://mpims.example.test")
+    @patch("apps.cases.views.case_access.enqueue_email")
+    def test_io_assignment_email_shows_assigner_role_battalion_and_professional_details(self, enqueue_email):
+        self.investigator.email = "investigator@example.test"
+        self.investigator.save(update_fields=["email"])
+        case = Case.objects.create(
+            title="<b>Investigation email case</b>",
+            offence="Theft",
+            status=Case.Status.TASKED,
+            tasked_battalion=self.special_battalion,
+            tasking_letter="cases/test-tasking.pdf",
+            tasking_date=timezone.now(),
+            created_by=self.superuser,
+        )
+        self.client.force_authenticate(user=self.special_admin)
+
+        response = self.client.patch(
+            reverse("case-detail", args=[case.id]),
+            {
+                "assigned_to": self.investigator.id,
+                "investigation_deadline": "2026-08-15",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        enqueue_email.assert_called_once()
+        email = enqueue_email.call_args.kwargs
+        self.assertEqual(
+            email["subject"],
+            f"[MPIMS] Investigation assignment — Case {case.case_number}",
+        )
+        self.assertIn("Admin — Special Investigation Battalion (Major Special Admin)", email["message"])
+        self.assertIn("Investigation deadline: 2026-08-15", email["message"])
+        self.assertIn("Admin — Special Investigation Battalion", email["html_message"])
+        self.assertIn("Major Special Admin", email["html_message"])
+        self.assertIn(
+            f"https://mpims.example.test/dashboard/cases?case={case.pk}",
+            email["message"],
+        )
+        self.assertIn(
+            f'href="https://mpims.example.test/dashboard/cases?case={case.pk}"',
+            email["html_message"],
+        )
+        self.assertIn("&lt;b&gt;Investigation email case&lt;/b&gt;", email["html_message"])
+        self.assertNotIn("<b>Investigation email case</b>", email["html_message"])
+
     def test_assign_dci_civ_case_to_single_io_moves_under_investigation(self):
         case = Case.objects.create(
             title="DCI Direct IO Assignment",

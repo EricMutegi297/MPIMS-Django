@@ -168,6 +168,7 @@ class Case(models.Model):
     # is recorded. It is cleared when the case is actually closed.
     can_be_closed = models.BooleanField(default=False)
     served_abstract = models.FileField(upload_to=case_attachment_path, null=True, blank=True)
+    served_investigation_report = models.FileField(upload_to=case_attachment_path, null=True, blank=True)
     abstract_acknowledged_at = models.DateTimeField(null=True, blank=True)
     abstract_acknowledged_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

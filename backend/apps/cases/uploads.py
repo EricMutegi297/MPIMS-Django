@@ -214,6 +214,7 @@ CASE_DOCUMENT_FIELDS = {
     "part_one_orders",
     "rfi_document",
     "served_abstract",
+    "served_investigation_report",
     "tasking_letter",
     "traffic_accident_report",
     "rta_damage_authority",

@@ -13,7 +13,7 @@ def request_unit_closure(case, actor, chargesheet, note=""):
     if case.status != Case.Status.SERVED:
         raise ValidationError({"detail": "Closure can only be requested for served cases."})
     if not case.abstract_acknowledged_at:
-        raise ValidationError({"detail": "Acknowledge receipt of the abstract before requesting closure."})
+        raise ValidationError({"detail": "Acknowledge receipt of the served document before requesting closure."})
     if not chargesheet:
         raise ValidationError({"chargesheet": "Attach the charge sheet before requesting closure."})
     validate_case_upload(chargesheet, field_name="chargesheet", allowed_extensions={".pdf"})

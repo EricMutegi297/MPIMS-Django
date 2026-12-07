@@ -1,11 +1,13 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { authService } from "../services/api";
 import useAutoDismiss from "../hooks/useAutoDismiss";
+import safeReturnPath from "../utils/safeReturnPath";
 import AuthFrame from "./AuthFrame";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [form, setForm] = useState({ service_number: "", password: "" });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -33,12 +35,13 @@ export default function Login() {
 
   const navigateAfterAuth = (data) => {
     const user = data.user;
+    const destination = safeReturnPath(location.state?.from);
     if (user?.must_change_password || data.mustChangePassword) {
-      navigate("/dashboard/change-password");
+      navigate("/dashboard/change-password", { state: { from: destination } });
     } else if (data.totpSetupRequired) {
-      navigate("/dashboard/authenticator");
+      navigate("/dashboard/authenticator", { state: { from: destination } });
     } else {
-      navigate("/dashboard");
+      navigate(destination || "/dashboard", { replace: true });
     }
   };
 

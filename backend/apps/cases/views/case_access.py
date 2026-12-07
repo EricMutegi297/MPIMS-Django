@@ -1,5 +1,6 @@
 from ._shared import *
 from ..uploads import validate_case_upload
+from django.utils.html import format_html
 
 
 class CaseAccessMixin:
@@ -161,7 +162,75 @@ class CaseAccessMixin:
         parts = [p for p in [actor.rank, actor.name] if p]
         return " ".join(parts) or actor.service_number
 
-    def _notify_team(self, case, actor, message):
+    def _actor_source_label(self, actor):
+        if not actor:
+            return "System"
+        role = "Superuser" if actor.is_superuser else actor.get_role_display()
+        battalion = getattr(actor, "battalion", None)
+        return f"{role} — {battalion.name}" if battalion else role
+
+    def _case_assignment_url(self, case):
+        frontend_url = django_settings.FRONTEND_URL.rstrip("/")
+        return f"{frontend_url}/dashboard/cases?case={case.pk}"
+
+    def _case_assignment_email_html(self, case, actor, assignment_label):
+        assigned_to = (
+            self._actor_label(case.assigned_to)
+            if case.assigned_to_id
+            else assignment_label
+        )
+        deadline = case.investigation_deadline or "Not specified"
+        case_url = self._case_assignment_url(case)
+        return format_html(
+            """<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:0;background:#f3f5f8;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3f5f8;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;">
+          <tr><td style="background:#123b32;padding:24px 32px;color:#ffffff;">
+            <div style="font-size:13px;letter-spacing:1.5px;text-transform:uppercase;color:#b8d7ce;">MPIMS · Case Management</div>
+            <h1 style="margin:10px 0 0;font-size:22px;line-height:1.35;">Investigation assignment</h1>
+          </td></tr>
+          <tr><td style="padding:28px 32px;">
+            <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">Dear {},</p>
+            <p style="margin:0 0 22px;font-size:15px;line-height:1.6;">A case has been assigned to you for investigation. Please review the case record and supporting documents in MPIMS.</p>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:14px;">
+              <tr><td style="padding:11px 12px;border:1px solid #e5e7eb;background:#f8fafc;width:36%;font-weight:bold;">Case reference</td><td style="padding:11px 12px;border:1px solid #e5e7eb;">{}</td></tr>
+              <tr><td style="padding:11px 12px;border:1px solid #e5e7eb;background:#f8fafc;font-weight:bold;">Case title</td><td style="padding:11px 12px;border:1px solid #e5e7eb;">{}</td></tr>
+              <tr><td style="padding:11px 12px;border:1px solid #e5e7eb;background:#f8fafc;font-weight:bold;">Assigned to</td><td style="padding:11px 12px;border:1px solid #e5e7eb;">{}</td></tr>
+              <tr><td style="padding:11px 12px;border:1px solid #e5e7eb;background:#f8fafc;font-weight:bold;">Assigned by</td><td style="padding:11px 12px;border:1px solid #e5e7eb;">{}<br><span style="color:#6b7280;">{}</span></td></tr>
+              <tr><td style="padding:11px 12px;border:1px solid #e5e7eb;background:#f8fafc;font-weight:bold;">Investigation deadline</td><td style="padding:11px 12px;border:1px solid #e5e7eb;">{}</td></tr>
+            </table>
+            <p style="margin:22px 0 0;font-size:14px;line-height:1.6;">Please sign in to MPIMS to acknowledge and progress this assignment. If you believe you received this message in error, contact your chain of command.</p>
+            <p style="margin:24px 0 0;"><a href="{}" style="display:inline-block;background:#176b55;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:12px 20px;border-radius:6px;">View assigned case</a></p>
+          </td></tr>
+          <tr><td style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e5e7eb;color:#6b7280;font-size:12px;line-height:1.5;">This is an automated notification from MPIMS. Please do not reply to this email.</td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>""",
+            self._actor_label(case.assigned_to) if case.assigned_to_id else assignment_label,
+            case.case_number,
+            case.title or "Not provided",
+            assigned_to,
+            self._actor_source_label(actor),
+            self._actor_label(actor),
+            deadline,
+            case_url,
+        )
+
+    def _notify_team(
+        self,
+        case,
+        actor,
+        message,
+        *,
+        email_subject=None,
+        email_message=None,
+        html_message=None,
+    ):
         """Create dashboard notifications + send email to every active IO / team member / IC,
         excluding the actor who triggered the action."""
         recipients = set()
@@ -194,11 +263,12 @@ class CaseAccessMixin:
         if email_list:
             try:
                 enqueue_email(
-                    subject=f"[MPIMS] Case {case.case_number} — Activity",
-                    message=message,
+                    subject=email_subject or f"[MPIMS] Case {case.case_number} — Activity",
+                    message=email_message or message,
                     from_email=django_settings.DEFAULT_FROM_EMAIL,
                     recipient_list=email_list,
                     fail_silently=True,
+                    html_message=html_message,
                 )
             except Exception:
                 logger.exception("Failed to queue case activity email for case %s.", case.pk)
@@ -382,6 +452,7 @@ class CaseAccessMixin:
             | Q(chargesheet=media_name)
             | Q(part_one_orders=media_name)
             | Q(served_abstract=media_name)
+            | Q(served_investigation_report=media_name)
             | Q(abstract_acknowledgement_form=media_name)
             | Q(traffic_accident_report=media_name)
             | Q(rta_damage_authority=media_name)
@@ -402,10 +473,13 @@ class CaseAccessMixin:
     )
     def acknowledge(self, request, pk=None):
         case = self.get_object()
-        if case.status not in {Case.Status.UNDER_INVESTIGATION, Case.Status.SERVED} or not case.served_abstract:
-            raise ValidationError({"detail": "The case must have a served abstract before acknowledgement."})
+        if (
+            case.status not in {Case.Status.UNDER_INVESTIGATION, Case.Status.SERVED}
+            or not (case.served_abstract or case.served_investigation_report)
+        ):
+            raise ValidationError({"detail": "The case must have a served document before acknowledgement."})
         if case.abstract_acknowledged_at:
-            raise ValidationError({"detail": "This abstract has already been acknowledged."})
+            raise ValidationError({"detail": "The served document has already been acknowledged."})
         case.abstract_acknowledged_at = timezone.now()
         case.abstract_acknowledged_by = request.user
         form = request.FILES.get("abstract_acknowledgement_form")
@@ -422,11 +496,11 @@ class CaseAccessMixin:
             "status", "served_at", "abstract_acknowledged_at", "abstract_acknowledged_by",
             "abstract_acknowledgement_form", "updated_at",
         ])
-        self._log_action(case, request.user, CaseActivityLog.Action.CASE_UPDATED, "Unit acknowledged receipt of abstract")
+        self._log_action(case, request.user, CaseActivityLog.Action.CASE_UPDATED, "Unit acknowledged receipt of the served document")
         self._send_served_notification(case, request.user)
         self._notify_hq_reviewers(
             case,
             request.user,
-            f"{self._actor_label(request.user)} acknowledged receipt of the abstract for Case #{case.case_number}.",
+            f"{self._actor_label(request.user)} acknowledged receipt of the served document for Case #{case.case_number}.",
         )
         return Response(CaseSerializer(case, context={"request": request}).data)

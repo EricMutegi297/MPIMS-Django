@@ -23,16 +23,19 @@ def _decrypt_email_value(value):
     retry_jitter=True,
     retry_kwargs={"max_retries": 5},
 )
-def deliver_email(subject, message, from_email, recipient_list):
+def deliver_email(subject, message, from_email, recipient_list, html_message=None):
     """Send an email asynchronously using Django's configured email backend."""
     try:
-        return send_mail(
-            subject=_decrypt_email_value(subject),
-            message=_decrypt_email_value(message),
-            from_email=_decrypt_email_value(from_email),
-            recipient_list=[_decrypt_email_value(email) for email in recipient_list],
-            fail_silently=False,
-        )
+        email_kwargs = {
+            "subject": _decrypt_email_value(subject),
+            "message": _decrypt_email_value(message),
+            "from_email": _decrypt_email_value(from_email),
+            "recipient_list": [_decrypt_email_value(email) for email in recipient_list],
+            "fail_silently": False,
+        }
+        if html_message is not None:
+            email_kwargs["html_message"] = _decrypt_email_value(html_message)
+        return send_mail(**email_kwargs)
     except Exception:
         logger.exception("Asynchronous email delivery failed.")
         raise

@@ -11,6 +11,7 @@ from apps.users.access import (
     is_company_command,
     is_detachment_ic,
     is_ic_cases_user,
+    ic_cases_scope_q,
     is_scoped_to_company,
     user_company_id,
 )
@@ -149,19 +150,20 @@ class CaseValidationMixin:
             return False
         if is_detachment_ic(user) and user.detachment_id:
             return user.detachment_id == case.tasked_detachment_id
-        if is_ic_cases_user(user) and user.detachment_id:
-            return user.detachment_id == case.tasked_detachment_id
+        if is_ic_cases_user(user):
+            return Case.objects.filter(pk=case.pk).filter(ic_cases_scope_q(user)).exists()
         if user.role in {User.Role.CO, User.Role.OC, User.Role.ADJ, User.Role.TWO_IC, User.Role.COMMANDANT}:
             return bool(
                 user.detachment_id
                 and user.detachment_id == case.tasked_detachment_id
             )
         if user.role == User.Role.ADMIN:
-            return bool(
-                user.battalion_id
-                and user.battalion_id == case.tasked_battalion_id
-                and getattr(user.battalion, "battalion_type", None) == Battalion.BattalionType.SPECIAL
+            tasked_battalion_id = (
+                case.tasked_battalion_id
+                or getattr(getattr(case, "tasked_company", None), "battalion_id", None)
+                or getattr(getattr(getattr(case, "tasked_detachment", None), "company", None), "battalion_id", None)
             )
+            return bool(user.battalion_id and user.battalion_id == tasked_battalion_id)
         return False
 
     @staticmethod
@@ -401,12 +403,24 @@ class CaseValidationMixin:
                 )
             attrs.pop("rta_service_vehicle_damaged", None)
 
-        if instance and "served_abstract" in attrs:
+        served_document_fields = {
+            field for field in ("served_abstract", "served_investigation_report")
+            if field in attrs
+        }
+        if instance and served_document_fields:
             if not self._can_mark_served(user, instance):
-                raise serializers.ValidationError({"status": "Only IC Cases, IC Det/Det Commander, or Special Battalion Admin can serve a case."})
-            abstract = attrs.get("served_abstract")
-            if not abstract:
-                raise serializers.ValidationError({"served_abstract": "Attach the abstract before serving this case."})
+                raise serializers.ValidationError({"status": "Only HQ Admin, the tasked Battalion Admin, IC Cases, or the tasked Detachment command can serve a case."})
+            if len(served_document_fields) > 1:
+                raise serializers.ValidationError({"served_abstract": "Select and upload only one served document."})
+            if instance.served_abstract or instance.served_investigation_report:
+                raise serializers.ValidationError({
+                    "status": "This case already has a served document."
+                })
+            document_field = served_document_fields.pop()
+            if not attrs.get(document_field):
+                raise serializers.ValidationError({
+                    document_field: "Upload the selected document before serving this case."
+                })
             attrs["status"] = Case.Status.SERVED
             target_status = Case.Status.SERVED
         elif "abstract_acknowledgement_form" in attrs and target_status != Case.Status.SERVED:
@@ -510,6 +524,13 @@ class CaseValidationMixin:
                 "served_abstract",
                 attrs.get("served_abstract"),
                 "Abstract",
+            )
+        if instance and "served_investigation_report" in attrs:
+            self._validate_pdf_upload(
+                document_errors,
+                "served_investigation_report",
+                attrs.get("served_investigation_report"),
+                "Investigation report",
             )
         if "traffic_accident_report" in attrs:
             self._validate_pdf_upload(

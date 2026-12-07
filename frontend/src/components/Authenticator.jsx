@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { authService } from "../services/api";
 import useAutoDismiss from "../hooks/useAutoDismiss";
+import safeReturnPath from "../utils/safeReturnPath";
 
 function PhoneIcon() {
   return (
@@ -36,6 +37,8 @@ function tone(status) {
 
 export default function Authenticator({ user, onTotpChanged }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnPath = safeReturnPath(location.state?.from);
   const autoStartedRef = useRef(false);
   const [status, setStatus] = useState(null);
   const [setup, setSetup] = useState(null);
@@ -103,7 +106,10 @@ export default function Authenticator({ user, onTotpChanged }) {
       setNotice("Google Authenticator configured.");
       setSetup(null);
       setStatus((prev) => ({ ...(prev || {}), configured: true, pending: false }));
-      window.setTimeout(() => navigate("/dashboard"), 900);
+      window.setTimeout(
+        () => navigate(returnPath || "/dashboard", { replace: true }),
+        900,
+      );
     } catch (err) {
       setError(err.response?.data?.detail || "Authenticator code was not accepted.");
     } finally {
@@ -136,7 +142,7 @@ export default function Authenticator({ user, onTotpChanged }) {
             {canReturnToDashboard && (
               <button
                 type="button"
-                onClick={() => navigate("/dashboard")}
+                onClick={() => navigate(returnPath || "/dashboard", { replace: true })}
                 className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Dashboard

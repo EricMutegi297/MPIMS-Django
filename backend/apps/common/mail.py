@@ -15,6 +15,7 @@ def enqueue_email(
     from_email,
     recipient_list,
     fail_silently=False,
+    html_message=None,
 ):
     """Queue email after commit; fail_silently controls broker errors, not delivery."""
     recipients = list(recipient_list)
@@ -27,6 +28,8 @@ def enqueue_email(
         "from_email": encrypt_value(from_email),
         "recipient_list": [encrypt_value(recipient) for recipient in recipients],
     }
+    if html_message is not None:
+        kwargs["html_message"] = encrypt_value(html_message)
 
     def dispatch():
         try:

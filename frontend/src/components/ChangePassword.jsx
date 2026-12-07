@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { authService } from "../services/api";
 import useAutoDismiss from "../hooks/useAutoDismiss";
+import safeReturnPath from "../utils/safeReturnPath";
 
 function EyeIcon({ hidden }) {
   if (hidden) {
@@ -84,6 +85,8 @@ function normalizeMessage(value) {
 
 export default function ChangePassword({ user, onPasswordChanged }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnPath = safeReturnPath(location.state?.from);
   const [form, setForm] = useState({
     old_password: "",
     new_password: "",
@@ -154,8 +157,10 @@ export default function ChangePassword({ user, onPasswordChanged }) {
       });
       onPasswordChanged?.(response.data?.user);
       setSuccess(true);
-      const nextPath = response.data?.totpSetupRequired ? "/dashboard/authenticator" : "/dashboard";
-      setTimeout(() => navigate(nextPath), 1200);
+      const needsTotpSetup = response.data?.totpSetupRequired;
+      const nextPath = needsTotpSetup ? "/dashboard/authenticator" : returnPath || "/dashboard";
+      const nextState = needsTotpSetup && returnPath ? { state: { from: returnPath } } : {};
+      setTimeout(() => navigate(nextPath, { replace: true, ...nextState }), 1200);
     } catch (error) {
       const data = error?.response?.data;
       if (data?.old_password) {
