@@ -288,10 +288,11 @@ export default function Users({ user }) {
   const loadUnits = useCallback((battalionId = "") => {
     const params = {};
     if (battalionId) params.battalion = battalionId;
+    if (isBattalionAdmin) params.assignable_to_current_user = "true";
     fetchAllPages(formationService.units, params)
       .then(setUnits)
       .catch(() => setUnits([]));
-  }, []);
+  }, [isBattalionAdmin]);
 
   // Edit modal state
   const [showEdit, setShowEdit]         = useState(false);

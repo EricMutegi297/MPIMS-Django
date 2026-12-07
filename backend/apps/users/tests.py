@@ -11,6 +11,7 @@ from django.utils.http import urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from apps.cases.models import Case
 from apps.formations.models import Battalion, Company, Detachment, Unit
 from apps.notifications.models import Notification
 
@@ -361,6 +362,29 @@ class UserManagementPermissionTests(APITestCase):
         created = User.objects.get(service_number="700100")
         self.assertEqual(created.battalion, self.battalion)
         self.assertEqual(created.detachment, self.company_detachment)
+
+    def test_battalion_admin_can_create_user_for_unit_accused_in_tasked_case(self):
+        Case.objects.create(
+            title="Case tasked to battalion",
+            tasked_battalion=self.battalion,
+            accused_unit=self.other_unit,
+        )
+        self.client.force_authenticate(self.battalion_admin)
+
+        response = self.client.post(
+            self.user_list_url,
+            {
+                **self.user_payload("700142"),
+                "role": User.Role.DOCUS_CLERK,
+                "unit": self.other_unit.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        created = User.objects.get(service_number="700142")
+        self.assertEqual(created.unit, self.other_unit)
+        self.assertEqual(created.battalion, self.battalion)
 
     def test_docus_clerk_can_create_personnel_in_assigned_unit(self):
         self.client.force_authenticate(self.docus_clerk)

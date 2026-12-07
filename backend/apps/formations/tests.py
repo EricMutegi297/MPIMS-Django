@@ -3,8 +3,9 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from apps.cases.models import Case
 from apps.users.models import User
-from .models import Formation, Unit
+from .models import Battalion, Formation, Unit
 
 
 class UnitApiTests(TestCase):
@@ -120,6 +121,58 @@ class UnitApiTests(TestCase):
         self.assertEqual(filter_response.status_code, status.HTTP_200_OK)
         self.assertEqual(filter_response.data["count"], 1)
         self.assertEqual(filter_response.data["results"][0]["service"], Unit.Service.KAF)
+
+    def test_battalion_admin_unit_picker_only_includes_owned_or_tasked_case_units(self):
+        admin_battalion = Battalion.objects.create(
+            name="Admin Battalion",
+            battalion_type=Battalion.BattalionType.SPECIAL,
+        )
+        other_battalion = Battalion.objects.create(
+            name="Other Battalion",
+            battalion_type=Battalion.BattalionType.HQS,
+        )
+        admin = User.objects.create_user(
+            service_number="900002",
+            password="testpass",
+            name="Battalion Admin",
+            role=User.Role.ADMIN,
+            battalion=admin_battalion,
+        )
+        own_unit = Unit.objects.create(
+            name="Own Battalion Unit",
+            service=Unit.Service.KA,
+            battalion=admin_battalion,
+        )
+        accused_unit = Unit.objects.create(
+            name="Tasked Case Accused Unit",
+            service=Unit.Service.KA,
+            battalion=other_battalion,
+        )
+        unrelated_unit = Unit.objects.create(
+            name="Unrelated Unit",
+            service=Unit.Service.KA,
+            battalion=other_battalion,
+        )
+        Case.objects.create(
+            title="Case tasked to admin battalion",
+            tasked_battalion=admin_battalion,
+            accused_unit=accused_unit,
+        )
+        Case.objects.create(
+            title="Case tasked elsewhere",
+            tasked_battalion=other_battalion,
+            accused_unit=unrelated_unit,
+        )
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.get(
+            reverse("unit-list"),
+            {"assignable_to_current_user": "true", "page_size": 100},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        returned_ids = {unit["id"] for unit in response.data["results"]}
+        self.assertEqual(returned_ids, {own_unit.id, accused_unit.id})
 
     def test_formation_search_matches_name_or_location(self):
         Formation.objects.create(name="Northern Formation", location="Isiolo")

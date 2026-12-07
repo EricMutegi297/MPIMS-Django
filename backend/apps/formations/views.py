@@ -96,6 +96,21 @@ class UnitViewSet(viewsets.ModelViewSet):
         qs = Unit.objects.select_related("formation", "battalion").all()
         user = self.request.user
         if self.request.method in permissions.SAFE_METHODS:
+            if (
+                self.request.query_params.get("assignable_to_current_user") == "true"
+                and is_battalion_admin(user)
+            ):
+                from apps.cases.models import Case
+
+                tasked_cases = Case.objects.filter(
+                    Q(tasked_battalion_id=user.battalion_id)
+                    | Q(tasked_detachment__company__battalion_id=user.battalion_id)
+                )
+                return qs.filter(
+                    Q(battalion_id=user.battalion_id)
+                    | Q(cases__in=tasked_cases)
+                    | Q(accused_cases__case__in=tasked_cases)
+                ).distinct()
             return qs
         if has_global_read_access(user):
             return qs
